@@ -44,20 +44,48 @@ test("catalog browsing reads the configured store by package, independently of r
   assert.deepEqual(seen, [["mirror", jp], ["play", ec], ["play", "games.wfs.anothereden"]]);
 });
 
-test("a store observation cannot attach an older bundle's file details to the new version", () => {
+test("the library index lists every selectable edition without reading or sending build receipts", async t => {
+  const origin = t.mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => ({}) }));
+  async function get(url) {
+    const res = { setHeader() {}, end(body) { this.body = JSON.parse(body); } };
+    await require("../server/catalog")({ method: "GET", url }, res);
+    assert.equal(res.statusCode, 200);
+    return res.body.apps;
+  }
+  const apps = await get("/api/catalog?view=library");
+  assert.deepEqual(apps.map(app => app.id), catalog.apps.map(app => app.id));
+  for (const [index, app] of apps.entries()) {
+    const seed = catalog.apps[index];
+    assert.equal(app.statusUrl, seed.statusUrl);
+    assert.equal(app.workshopUrl, seed.workshopUrl);
+    assert.deepEqual(app.variants.map(v => v.id), seed.variants.map(v => v.id));
+    for (const [i, variant] of app.variants.entries()) {
+      for (const key of ["packageName", "architecture", "label", "workshopUrl"]) {
+        assert.equal(variant[key], seed.variants[i][key]);
+      }
+      for (const key of ["version", "versionCode", "downloadUrl", "sizeBytes", "sha256", "updatedAt"]) {
+        assert.equal(Object.hasOwn(variant, key), false);
+      }
+    }
+  }
+  assert.equal(origin.mock.callCount(), 0);
+  assert.deepEqual(await get("/api/catalog"), catalog.apps);
+  assert.equal(origin.mock.callCount(), 1);
+});
+
+test("the row always shows one confirmed app version and file details require a matching release", () => {
   const variant = { version: "3.17.70", versionCode: 1016, sizeBytes: 231648446, downloadUrl: "verified.apks" };
   const show = (name, code, job) => workshopRelease(variant, { data: { versionName: name, versionCode: code } }, job);
-  assert.deepEqual(show("3.17.71", "1018"), { label: "Store v3.17.71", bundle: null, availability: "Last bundle v3.17.70" });
-  assert.deepEqual(show("3.17.70", "1018"), { label: "Store v3.17.70 (1018)", bundle: null,
-    availability: "Last bundle v3.17.70 (1016)" });
-  assert.equal(show("3.17.70", null).bundle, variant);
+  assert.deepEqual(show("3.17.71", "1018"), { label: "v3.17.71", bundle: null });
+  assert.deepEqual(show("3.17.70", "1018"), { label: "v3.17.70", bundle: null });
+  assert.deepEqual(show("3.17.70", null), { label: "v3.17.70", bundle: variant });
   assert.equal(show("3.17.70", "1016").bundle, variant);
   assert.equal(show("3.17.70", "1016", { phase: "preparing", version: "3.17.71" }).bundle, null);
-  assert.equal(show("3.17.70", "1018", { phase: "preparing", version: "3.17.70" }).label, "Store v3.17.70 (1018)");
+  assert.equal(show("3.17.70", "1018", { phase: "preparing", version: "3.17.70" }).label, "v3.17.70");
   assert.equal(show("3.17.70", null, { phase: "preparing", version: "3.17.70" }).bundle, null);
-  assert.deepEqual(workshopRelease(variant, { loading: false }), { label: "Bundle v3.17.70", bundle: variant,
-    availability: "Store version unavailable" });
-  assert.equal(workshopRelease({ ...variant, downloadUrl: undefined }).bundle, null);
+  assert.deepEqual(workshopRelease(variant, { loading: false }), { label: "Version unavailable", bundle: null });
+  assert.deepEqual(workshopRelease(variant, { loading: true }), { label: "Checking…", bundle: null });
+  assert.deepEqual(workshopRelease({}, { data: { versionName: "3.17.71" } }), { label: "v3.17.71", bundle: null });
 });
 
 test("the catalog contains supported editions and only offers identified signed releases", () => {

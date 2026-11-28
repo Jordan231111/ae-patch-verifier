@@ -22,6 +22,8 @@
   };
   const pendingStates = new Set(["preparing", "queued", "pending", "running", "in_progress", "building"]);
   const maxBuildWait = 12 * 60 * 1000;
+  const receipts = new Map();
+  let receiptRequest;
   let entries = [];
   let loaded = false;
 
@@ -153,9 +155,17 @@
     if (showFirst && count.getBoundingClientRect().bottom < 0) count.scrollIntoView({ block: "start" });
   }
 
+  function preparedAt(entry) {
+    if (entry.live) return Date.parse(entry.live.data?.preparedAt) || 0;
+    return Math.max(0, ...entry.app.variants.map(v => Date.parse((receipts.get(v.id) || v).updatedAt) || 0));
+  }
+
   function sortList() {
     const result = entries.slice().sort((a, b) => {
-      if (sort.value === "recent" && a.updated !== b.updated) return b.updated - a.updated;
+      if (sort.value === "recent") {
+        const byDate = preparedAt(b) - preparedAt(a);
+        if (byDate) return byDate;
+      }
       const order = collator.compare(a.app.name, b.app.name);
       return sort.value === "za" ? -order : order;
     });
@@ -259,67 +269,48 @@
     const preparing = job?.phase === "preparing" && job.version;
     const listing = preparing ? { versionName: job.version, versionCode: job.versionCode ??
       (store?.data?.versionName === job.version ? store.data.versionCode : null) } : store?.data;
-    const bundle = variant.downloadUrl ? variant : null;
-    const previous = versionLabel(variant.version);
-    if (!listing) return {
-      label: (bundle ? "Bundle " : "Last known ") + previous, bundle,
-      availability: store && !store.loading ? "Store version unavailable" : "Checking store…"
-    };
+    if (!listing) return { label: !store || store.loading ? "Checking…" : versionLabel(null), bundle: null };
     const { versionName, versionCode } = listing;
-    const sameName = String(variant.version) === String(versionName);
-    const sameCode = versionCode == null || String(variant.versionCode) === String(versionCode);
-    const label = versionLabel(versionName);
-    if (sameName && sameCode && bundle) return { label, bundle: preparing ? null : bundle, availability: "" };
-    const codeOnlyChange = sameName && !sameCode;
-    return {
-      label: "Store " + label + (codeOnlyChange ? " (" + versionCode + ")" : ""), bundle: null,
-      availability: bundle ? "Last bundle " + previous + (codeOnlyChange ? " (" + variant.versionCode + ")" : "")
-        : "Prepared on request"
-    };
+    const matches = !preparing && variant.downloadUrl && variant.version === versionName &&
+      (versionCode == null || String(variant.versionCode) === String(versionCode));
+    return { label: versionLabel(versionName), bundle: matches ? variant : null };
   }
 
   function updateRelease(entry) {
     const { app, variant, live, fields } = entry;
     const data = live?.data;
     const job = entry.jobs.get(variant.id);
-    const release = live ? null : workshopRelease(variant, entry.stores.get(variant.packageName), job);
-    const currentVersion = live ? versionLabel(data?.versionName || variant.version) : release.label;
-    const size = fileSize(live ? data?.sizeBytes : release.bundle?.sizeBytes);
-    const arch = architecture(data?.architecture || variant.architecture);
+    const release = live ? null : workshopRelease(receipts.get(variant.id) || variant, entry.stores.get(variant.packageName), job);
+    const currentVersion = live ? (live.loading && !data?.versionName ? "Checking…" : versionLabel(data?.versionName)) : release.label;
     const url = data?.status === "ready" && linkUrl(data.downloadUrl, true);
-    const workshop = linkUrl(variant.workshopUrl || app.workshopUrl, true);
-    const statusLabels = {
-      checking: "Checking for updates", preparing: "Preparing release",
-      requires_review: "Release under review", retry_pending: "Verification pending"
-    };
     const edition = variant.label || variant.id;
-    const fileFormat = ".apks";
     fields.version.textContent = currentVersion;
-    fields.size.textContent = size || "—";
-    fields.arch.textContent = arch ? arch + " · " + fileFormat : fileFormat;
-    fields.mobile.textContent = size ? currentVersion + " · " + size : currentVersion;
-    fields.edition.textContent = app.variants.length > 1 ? edition : "";
-    fields.edition.hidden = !fields.edition.textContent;
-    fields.availability.textContent = live ? (live.loading || url ? "" : statusLabels[data?.status] || "Download unavailable")
-      : release.availability;
-    fields.availability.hidden = !fields.availability.textContent;
-    const moduleVersion = release?.bundle?.moduleVersion;
-    fields.module.textContent = moduleVersion ? "Module " + moduleVersion : "";
-    fields.module.hidden = !fields.module.textContent;
-    fields.detailsInfo.replaceChildren();
-    addDetail(fields.detailsInfo, "Format", fileFormat);
-    addDetail(fields.detailsInfo, "Architecture", arch);
-    addDetail(fields.detailsInfo, "Module version", moduleVersion);
-    const updated = Date.parse(data?.preparedAt || release?.bundle?.updatedAt);
-    if (Number.isFinite(updated)) addDetail(fields.detailsInfo, "Bundle prepared", dateFormat.format(updated));
-    fields.builder.hidden = !workshop;
-    if (workshop) fields.builder.href = workshop;
+    fields.mobile.textContent = currentVersion;
+    if (!entry.details.hidden) {
+      const bundle = live ? (url ? data : null) : release.bundle;
+      fields.detailsInfo.replaceChildren();
+      addDetail(fields.detailsInfo, "Format", ".apks");
+      addDetail(fields.detailsInfo, "Architecture", architecture(data?.architecture || variant.architecture));
+      addDetail(fields.detailsInfo, "Bundle size", fileSize(bundle?.sizeBytes));
+      addDetail(fields.detailsInfo, "Module version", bundle?.moduleVersion);
+      const updated = Date.parse(bundle?.preparedAt || bundle?.updatedAt);
+      if (Number.isFinite(updated)) addDetail(fields.detailsInfo, "Bundle prepared", dateFormat.format(updated));
+      const workshop = linkUrl(variant.workshopUrl || app.workshopUrl, true);
+      fields.builder.hidden = !workshop;
+      if (workshop) fields.builder.href = workshop;
+    }
 
     const accessibleName = "Download " + app.name + ", " + currentVersion + (app.variants.length > 1 ? ", " + edition : "");
     if (!live) {
       renderBuildAction(entry, job, accessibleName);
       return;
     }
+    const statusLabels = {
+      checking: "Checking for updates", preparing: "Preparing release",
+      requires_review: "Release under review", retry_pending: "Verification pending"
+    };
+    fields.availability.textContent = live.loading || url ? "" : statusLabels[data?.status] || "Download unavailable";
+    fields.availability.hidden = !fields.availability.textContent;
     let control;
     if (url) {
       control = action("a", "Download", "download", "download");
@@ -341,17 +332,7 @@
     if (!version || !Number.isSafeInteger(reply.sizeBytes) || reply.sizeBytes < 1 || !downloadUrl) {
       throw new Error("Incomplete file record");
     }
-    if (version !== String(variant.version) ||
-        (reply.versionCode != null && String(reply.versionCode) !== String(variant.versionCode)) ||
-        (reply.moduleSha && reply.moduleSha !== variant.moduleSha)) {
-      delete variant.updatedAt;
-      delete variant.moduleVersion;
-      delete variant.versionCode;
-    }
-    Object.assign(variant, { version, sizeBytes: reply.sizeBytes, downloadUrl });
-    for (const key of ["versionCode", "moduleVersion", "moduleSha", "updatedAt"]) {
-      if (reply[key] != null) variant[key] = reply[key];
-    }
+    receipts.set(variant.id, { ...reply, version, downloadUrl });
     Object.assign(job, { phase: "ready", version, downloadUrl });
   }
 
@@ -393,6 +374,7 @@
           entry.stores.set(variant.packageName, { data: { versionName: version, versionCode: reply.versionCode },
             expires: Date.now() + 60000 });
           render();
+          if (sort.value === "recent") sortList();
           if (entry.variant === variant && job.autoDownload) {
             try {
               window.location.assign(initialDownloadUrl(reply.transferUrl, job.downloadUrl));
@@ -446,6 +428,7 @@
     } finally {
       entry.live.loading = false;
       updateRelease(entry);
+      if (sort.value === "recent") sortList();
       if (restoreFocus && document.activeElement === document.body) {
         entry.fields.actions.querySelector("a, button")?.focus();
       }
@@ -467,13 +450,24 @@
       }
       lookup.data = data;
     } catch {
-      // A store outage leaves the prepared file identified by its verified version.
       lookup.data = null;
     } finally {
       lookup.loading = false;
       lookup.expires = Date.now() + (lookup.data ? 60000 : 10000);
       if (entry.variant.packageName === packageName) updateRelease(entry);
     }
+  }
+
+  function loadReceipts() {
+    if (receiptRequest) return;
+    receiptRequest = json("/api/catalog", 4000).then(validatedApps).then(apps => {
+      for (const app of apps) for (const variant of app.variants) {
+        // A download can finish while this older catalog snapshot is in flight.
+        if (variant.downloadUrl && !receipts.has(variant.id)) receipts.set(variant.id, variant);
+      }
+      for (const entry of entries) if (!entry.live && !entry.details.hidden) updateRelease(entry);
+      if (sort.value === "recent") sortList();
+    }).catch(() => { receiptRequest = null; });
   }
 
   function createEntry(app) {
@@ -492,35 +486,30 @@
     name.append(icon("chevron"));
     const fields = {
       mobile: element("span", "mobile-spec summary-line"),
-      edition: element("span", "summary-line"), availability: element("span", "summary-line"),
-      version: element("span", "version"), module: element("span", "cell-sub"),
-      size: element("span", "size"), arch: element("span", "cell-sub"),
+      version: element("span", "version"),
       actions: element("div", "action-cell"), detailsInfo: element("div", "details-info"),
       builder: element("a", "detail-link", "Open builder")
     };
+    identity.append(name, fields.mobile);
     if (app.statusUrl) {
+      fields.availability = element("span", "summary-line");
+      identity.append(fields.availability);
       fields.actions.setAttribute("aria-live", "polite");
       fields.actions.setAttribute("aria-atomic", "true");
     }
-    identity.append(name, fields.mobile, fields.edition, fields.availability);
     toggle.type = "button";
     toggle.setAttribute("aria-label", app.name + (app.variants.length > 1 ? ", editions and release details" : ", release details"));
     toggle.setAttribute("aria-expanded", "false");
     toggle.setAttribute("aria-controls", "release-" + app.id);
     toggle.append(tile, identity);
     title.append(toggle);
-    const versionCell = element("div", "version-cell");
-    versionCell.append(fields.version, fields.module);
-    const bundleCell = element("div", "bundle-cell");
-    bundleCell.append(fields.size, fields.arch);
-    main.append(title, versionCell, bundleCell, fields.actions);
+    main.append(title, fields.version, fields.actions);
     const details = element("div", "release-details");
     details.id = "release-" + app.id;
     details.hidden = true;
     const entry = {
-      app, row, fields, variant: app.variants[0], jobs: new Map(), stores: new Map(),
+      app, row, fields, details, variant: app.variants[0], jobs: new Map(), stores: new Map(),
       live: app.statusUrl ? { loading: false, data: null } : null,
-      updated: Math.max(0, ...app.variants.map(v => Date.parse(v.updatedAt) || 0)),
       searchName: [app.name, app.id, initials, tile.textContent].map(normalized).join(" ")
     };
     if (app.variants.length > 1) {
@@ -565,6 +554,10 @@
     toggle.addEventListener("click", () => {
       details.hidden = !details.hidden;
       toggle.setAttribute("aria-expanded", String(!details.hidden));
+      if (!details.hidden) {
+        updateRelease(entry);
+        if (!entry.live) loadReceipts();
+      }
     });
     updateRelease(entry);
     return entry;
@@ -578,13 +571,13 @@
     try {
       let apps;
       try {
-        apps = validatedApps(await json("/api/catalog", 3500));
+        apps = validatedApps(await json("/api/catalog?view=library", 3500));
       } catch {
         apps = validatedApps(await json("/catalog.json", 6000));
       }
       entries = apps.map(createEntry);
       list.replaceChildren();
-      sortList();
+      applySort();
       loaded = true;
       filterList();
       for (const entry of entries) {
@@ -603,6 +596,10 @@
       for (const entry of entries) if (!entry.live) void checkStore(entry);
     }
   }
+  function applySort() {
+    sortList();
+    if (sort.value === "recent") loadReceipts();
+  }
   document.addEventListener("visibilitychange", refreshVisibleStores);
   setInterval(refreshVisibleStores, 5 * 60 * 1000);
   search.addEventListener("input", () => filterList(true));
@@ -612,7 +609,7 @@
     filterList(true);
   });
   clear.addEventListener("click", resetSearch);
-  sort.addEventListener("change", sortList);
+  sort.addEventListener("change", applySort);
   document.addEventListener("keydown", event => {
     if (guide.open || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     if (event.key === "Escape" && event.target === search && search.value) {
