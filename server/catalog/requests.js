@@ -49,6 +49,33 @@ async function sourceFor(app, v) {
   }
 }
 
+async function version(req, res) {
+  res.setHeader("content-type", "application/json; charset=utf-8");
+  res.setHeader("cache-control", "no-store");
+  if (!["GET", "HEAD"].includes(req.method)) {
+    res.setHeader("allow", "GET, HEAD");
+    res.statusCode = 405;
+    return res.end();
+  }
+  const packageName = new URL(req.url, "https://localhost").searchParams.get("package");
+  const app = catalog.apps.find(a => !a.statusUrl && a.variants.some(v => v.packageName === packageName));
+  if (!app) {
+    res.statusCode = 404;
+    return res.end();
+  }
+  try {
+    const { versionName, versionCode, source } = await sourceFor(app, app.variants.find(v => v.packageName === packageName));
+    if (!versionName) throw new Error("Missing store version");
+    res.setHeader("cache-control", "public, max-age=60");
+    res.setHeader("vercel-cdn-cache-control", "public, s-maxage=300");
+    res.statusCode = 200;
+    return res.end(req.method === "HEAD" ? undefined : JSON.stringify({ packageName, versionName, versionCode, source }));
+  } catch {
+    res.statusCode = 503;
+    return res.end();
+  }
+}
+
 async function moduleFor(cfg, app, v) {
   if (inputs[app.id]) {
     return { sha: inputs[app.id].moduleSha256, recipe: recipe(app.id) };
@@ -314,4 +341,4 @@ function handler(action) {
   };
 }
 
-module.exports = { build: handler("build"), status: handler("status"), download: handler("download"), entry, identity, workflowInputs };
+module.exports = { version, build: handler("build"), status: handler("status"), download: handler("download"), entry, identity, workflowInputs };

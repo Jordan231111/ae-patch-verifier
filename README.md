@@ -4,7 +4,7 @@
 
 ## Delivery
 
-A request resolves the current publisher release and completed module build. An exact input match reuses its verified immutable download. Concurrent requests for the same edition share one build. Browsing the catalog does not trigger builds.
+The app library checks the selected Android package against its configured store when opened. Editions of the same package share a lookup. If the store has changed, the row shows its version alongside the last prepared bundle’s version. File size and preparation date come from a matching bundle receipt. A download request rechecks the publisher release and completed module build. An exact input match reuses its verified immutable download. Concurrent requests for the same edition share one build.
 
 - Another Eden Global uses Google Play. Japan explicitly uses the ARM64 APKPure variant. Release and debug module editions are separate assets.
 - Epic Conquest 2 and Rust Axion use the modules and producer packaging tools pinned in `scripts/catalog/inputs.json`. Each producer has its own reviewed contract.

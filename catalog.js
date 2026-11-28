@@ -1,6 +1,11 @@
 (() => {
   "use strict";
 
+  if (typeof document === "undefined" && typeof module !== "undefined") {
+    module.exports = { workshopRelease };
+    return;
+  }
+
   const byId = id => document.getElementById(id);
   const list = byId("app-list");
   const count = byId("catalog-count");
@@ -250,15 +255,36 @@
     }
   }
 
+  function workshopRelease(variant, store, job) {
+    const preparing = job?.phase === "preparing" && job.version;
+    const listing = preparing ? { versionName: job.version, versionCode: job.versionCode ??
+      (store?.data?.versionName === job.version ? store.data.versionCode : null) } : store?.data;
+    const bundle = variant.downloadUrl ? variant : null;
+    const previous = versionLabel(variant.version);
+    if (!listing) return {
+      label: (bundle ? "Bundle " : "Last known ") + previous, bundle,
+      availability: store && !store.loading ? "Store version unavailable" : "Checking store…"
+    };
+    const { versionName, versionCode } = listing;
+    const sameName = String(variant.version) === String(versionName);
+    const sameCode = versionCode == null || String(variant.versionCode) === String(versionCode);
+    const label = versionLabel(versionName);
+    if (sameName && sameCode && bundle) return { label, bundle: preparing ? null : bundle, availability: "" };
+    const codeOnlyChange = sameName && !sameCode;
+    return {
+      label: "Store " + label + (codeOnlyChange ? " (" + versionCode + ")" : ""), bundle: null,
+      availability: bundle ? "Last bundle " + previous + (codeOnlyChange ? " (" + variant.versionCode + ")" : "")
+        : "Prepared on request"
+    };
+  }
+
   function updateRelease(entry) {
     const { app, variant, live, fields } = entry;
     const data = live?.data;
     const job = entry.jobs.get(variant.id);
-    const current = data?.versionName || job?.version || variant.version;
-    const currentVersion = versionLabel(current);
-    const sameVersion = String(current) === String(variant.version) &&
-      (job?.versionCode == null || String(job.versionCode) === String(variant.versionCode));
-    const size = fileSize(live ? data?.sizeBytes : sameVersion ? variant.sizeBytes : null);
+    const release = live ? null : workshopRelease(variant, entry.stores.get(variant.packageName), job);
+    const currentVersion = live ? versionLabel(data?.versionName || variant.version) : release.label;
+    const size = fileSize(live ? data?.sizeBytes : release.bundle?.sizeBytes);
     const arch = architecture(data?.architecture || variant.architecture);
     const url = data?.status === "ready" && linkUrl(data.downloadUrl, true);
     const workshop = linkUrl(variant.workshopUrl || app.workshopUrl, true);
@@ -274,22 +300,22 @@
     fields.mobile.textContent = size ? currentVersion + " · " + size : currentVersion;
     fields.edition.textContent = app.variants.length > 1 ? edition : "";
     fields.edition.hidden = !fields.edition.textContent;
-    fields.availability.hidden = !live || live.loading || !!url;
-    fields.availability.textContent = fields.availability.hidden ? "" :
-      statusLabels[data?.status] || "Download unavailable";
-    const moduleVersion = sameVersion ? variant.moduleVersion : null;
+    fields.availability.textContent = live ? (live.loading || url ? "" : statusLabels[data?.status] || "Download unavailable")
+      : release.availability;
+    fields.availability.hidden = !fields.availability.textContent;
+    const moduleVersion = release?.bundle?.moduleVersion;
     fields.module.textContent = moduleVersion ? "Module " + moduleVersion : "";
     fields.module.hidden = !fields.module.textContent;
     fields.detailsInfo.replaceChildren();
     addDetail(fields.detailsInfo, "Format", fileFormat);
     addDetail(fields.detailsInfo, "Architecture", arch);
     addDetail(fields.detailsInfo, "Module version", moduleVersion);
-    const updated = Date.parse(data?.preparedAt || (sameVersion ? variant.updatedAt : null));
-    if (Number.isFinite(updated)) addDetail(fields.detailsInfo, "Released", dateFormat.format(updated));
+    const updated = Date.parse(data?.preparedAt || release?.bundle?.updatedAt);
+    if (Number.isFinite(updated)) addDetail(fields.detailsInfo, "Bundle prepared", dateFormat.format(updated));
     fields.builder.hidden = !workshop;
     if (workshop) fields.builder.href = workshop;
 
-    const accessibleName = "Download " + app.name + " " + currentVersion + (app.variants.length > 1 ? ", " + edition : "");
+    const accessibleName = "Download " + app.name + ", " + currentVersion + (app.variants.length > 1 ? ", " + edition : "");
     if (!live) {
       renderBuildAction(entry, job, accessibleName);
       return;
@@ -322,7 +348,7 @@
       delete variant.moduleVersion;
       delete variant.versionCode;
     }
-    Object.assign(variant, { version, sizeBytes: reply.sizeBytes });
+    Object.assign(variant, { version, sizeBytes: reply.sizeBytes, downloadUrl });
     for (const key of ["versionCode", "moduleVersion", "moduleSha", "updatedAt"]) {
       if (reply[key] != null) variant[key] = reply[key];
     }
@@ -364,6 +390,8 @@
         if (reply.versionCode != null) job.versionCode = reply.versionCode;
         if (reply.status === "ready") {
           recordReady(variant, reply, job);
+          entry.stores.set(variant.packageName, { data: { versionName: version, versionCode: reply.versionCode },
+            expires: Date.now() + 60000 });
           render();
           if (entry.variant === variant && job.autoDownload) {
             try {
@@ -424,6 +452,30 @@
     }
   }
 
+  async function checkStore(entry) {
+    const { packageName } = entry.variant;
+    const previous = entry.stores.get(packageName);
+    if (previous?.loading || previous?.expires > Date.now()) return;
+    const lookup = { loading: true, data: previous?.data };
+    entry.stores.set(packageName, lookup);
+    updateRelease(entry);
+    try {
+      const query = new URLSearchParams({ package: packageName });
+      const data = await json("/api/catalog/version?" + query, 12000);
+      if (data?.packageName !== packageName || typeof data.versionName !== "string" || !data.versionName.trim()) {
+        throw new Error("Invalid store record");
+      }
+      lookup.data = data;
+    } catch {
+      // A store outage leaves the prepared file identified by its verified version.
+      lookup.data = null;
+    } finally {
+      lookup.loading = false;
+      lookup.expires = Date.now() + (lookup.data ? 60000 : 10000);
+      if (entry.variant.packageName === packageName) updateRelease(entry);
+    }
+  }
+
   function createEntry(app) {
     const row = element("li", "app-row");
     const main = element("div", "app-main row-grid");
@@ -466,7 +518,8 @@
     details.id = "release-" + app.id;
     details.hidden = true;
     const entry = {
-      app, row, fields, variant: app.variants[0], jobs: new Map(), live: app.statusUrl ? { loading: false, data: null } : null,
+      app, row, fields, variant: app.variants[0], jobs: new Map(), stores: new Map(),
+      live: app.statusUrl ? { loading: false, data: null } : null,
       updated: Math.max(0, ...app.variants.map(v => Date.parse(v.updatedAt) || 0)),
       searchName: [app.name, app.id, initials, tile.textContent].map(normalized).join(" ")
     };
@@ -485,6 +538,7 @@
         if (previous) previous.autoDownload = false;
         entry.variant = app.variants[select.selectedIndex];
         updateRelease(entry);
+        if (!entry.live) void checkStore(entry);
       });
       container.append(select, icon("chevron"));
       label.append(element("span", "detail-label", "Edition"), container);
@@ -533,7 +587,10 @@
       sortList();
       loaded = true;
       filterList();
-      for (const entry of entries) if (entry.live) void checkLive(entry);
+      for (const entry of entries) {
+        if (entry.live) void checkLive(entry);
+        else void checkStore(entry);
+      }
     } catch {
       notice("The app library could not be loaded.", "Try again", loadCatalog);
     } finally {
@@ -541,6 +598,13 @@
     }
   }
 
+  function refreshVisibleStores() {
+    if (document.visibilityState === "visible") {
+      for (const entry of entries) if (!entry.live) void checkStore(entry);
+    }
+  }
+  document.addEventListener("visibilitychange", refreshVisibleStores);
+  setInterval(refreshVisibleStores, 5 * 60 * 1000);
   search.addEventListener("input", () => filterList(true));
   byId("catalog-search").addEventListener("submit", event => {
     event.preventDefault();

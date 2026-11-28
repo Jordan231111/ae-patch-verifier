@@ -6,6 +6,59 @@ const { mergeReady } = require("../server/catalog");
 const catalog = require("../catalog.json");
 const inputs = require("../scripts/catalog/inputs.json");
 const { entry, identity, workflowInputs } = require("../server/catalog/requests");
+const { workshopRelease } = require("../catalog.js");
+
+test("catalog browsing reads the configured store by package, independently of release receipts and build credentials", async () => {
+  const seen = [];
+  const mirror = { resolveLatestXapk: async pkg => {
+    seen.push(["mirror", pkg]);
+    return { packageName: pkg, versionName: "3.17.71", versionCode: "1018" };
+  } };
+  const play = { resolveLatestPlayListing: async pkg => {
+    seen.push(["play", pkg]);
+    if (pkg === "games.wfs.anothereden") throw new Error("Listing unavailable");
+    return { packageName: pkg, source: "google-play", versionName: "3.2.1", versionCode: null };
+  } };
+  const dependencies = { "../../catalog.json": catalog, "../../scripts/catalog/inputs.json": inputs,
+    "../../api/_shared/googleplay": play, "../../api/_shared/apkpure": mirror };
+  const module = { exports: {} };
+  runInNewContext(readFileSync(require.resolve("../server/catalog/requests"), "utf8"), {
+    module, URL, require: id => dependencies[id] || {}
+  });
+  async function lookup(pkg, method = "GET") {
+    const res = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(body) { this.body = body; } };
+    await module.exports.version({ method, url: "/api/catalog/version?package=" + pkg }, res);
+    return res;
+  }
+  const jp = "net.wrightflyer.anothereden";
+  const ec = "com.GacoGames.EC2";
+  const result = await lookup(jp);
+  assert.deepEqual(JSON.parse(result.body), { packageName: jp, source: "apkpure", versionName: "3.17.71", versionCode: "1018" });
+  assert.match(result.headers["vercel-cdn-cache-control"], /s-maxage=/);
+  assert.equal(JSON.parse((await lookup(ec)).body).versionName, "3.2.1");
+  const failed = await lookup("games.wfs.anothereden");
+  assert.equal(failed.statusCode, 503);
+  assert.equal(failed.headers["cache-control"], "no-store");
+  for (const pkg of ["work.ponix.relevel", "not.in.catalog"]) assert.equal((await lookup(pkg)).statusCode, 404);
+  assert.equal((await lookup(jp, "POST")).statusCode, 405);
+  assert.deepEqual(seen, [["mirror", jp], ["play", ec], ["play", "games.wfs.anothereden"]]);
+});
+
+test("a store observation cannot attach an older bundle's file details to the new version", () => {
+  const variant = { version: "3.17.70", versionCode: 1016, sizeBytes: 231648446, downloadUrl: "verified.apks" };
+  const show = (name, code, job) => workshopRelease(variant, { data: { versionName: name, versionCode: code } }, job);
+  assert.deepEqual(show("3.17.71", "1018"), { label: "Store v3.17.71", bundle: null, availability: "Last bundle v3.17.70" });
+  assert.deepEqual(show("3.17.70", "1018"), { label: "Store v3.17.70 (1018)", bundle: null,
+    availability: "Last bundle v3.17.70 (1016)" });
+  assert.equal(show("3.17.70", null).bundle, variant);
+  assert.equal(show("3.17.70", "1016").bundle, variant);
+  assert.equal(show("3.17.70", "1016", { phase: "preparing", version: "3.17.71" }).bundle, null);
+  assert.equal(show("3.17.70", "1018", { phase: "preparing", version: "3.17.70" }).label, "Store v3.17.70 (1018)");
+  assert.equal(show("3.17.70", null, { phase: "preparing", version: "3.17.70" }).bundle, null);
+  assert.deepEqual(workshopRelease(variant, { loading: false }), { label: "Bundle v3.17.70", bundle: variant,
+    availability: "Store version unavailable" });
+  assert.equal(workshopRelease({ ...variant, downloadUrl: undefined }).bundle, null);
+});
 
 test("the catalog contains supported editions and only offers identified signed releases", () => {
   assert.equal(new Set(catalog.apps.map(app => app.id)).size, catalog.apps.length);

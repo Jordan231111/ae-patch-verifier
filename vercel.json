@@ -67,6 +67,10 @@
   "outputDirectory": ".",
   "rewrites": [
     {
+      "source": "/api/catalog/version",
+      "destination": "/api/workshop?game=catalog&action=version"
+    },
+    {
       "source": "/api/catalog/download",
       "destination": "/api/workshop?game=catalog&action=download"
     },
