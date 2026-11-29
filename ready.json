@@ -58,18 +58,18 @@
   },
   "anothereden-japan-arm64-release": {
     "companionDigest": "f9486ecf8d3b69d0722f6e89266febd2f4af9a7a9b430fae4b04b8be51d6dd61",
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-anothereden-japan-arm64-release-37218cacdb679d962ab9/anothereden-japan-arm64-release-3.17.70.apks",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-anothereden-japan-arm64-release-50738fa6d94e5ee4067e/anothereden-japan-arm64-release-3.17.71.apks",
     "loaderBuild": 487,
-    "moduleDigest": "367d945703fc40317a0d5635c8c64e545469f6bf1f7fdd54a80bed9eaf6b2386",
-    "moduleSha": "ee10bee94def0571d465301453c10e98f02dca7d",
+    "moduleDigest": "0f5eb0da85bc1ad67760ba04827c44935bce2afd744eedb55389109a40f297b8",
+    "moduleSha": "45bdd3eeb24d31fb6e623975a15a8edd6380258c",
     "recipe": "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1/f9486ecf8d3b69d0722f6e89266febd2f4af9a7a9b430fae4b04b8be51d6dd61/bb015d37b53f4f39f7f11d54dd2a9f6a5846dc998f67665d605b68bcc4784d9f/prepare-v1",
-    "requestKey": "56c8257e1cdfd3e15307ca3eb002c627e1c7ce8ca0dc8f97a52ae6ce54ec0a51",
-    "sha256": "37218cacdb679d962ab9135b16c273ed7e7c0749db815947e5d0d918b8f1a52c",
+    "requestKey": "b3fc597dadf23dbdba769f03bddc529349353495d8564fe8a061c9205d7259ec",
+    "sha256": "50738fa6d94e5ee4067e46883d774eb8f77f7820e152c000887b832e0791c823",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "sizeBytes": 231648446,
-    "updatedAt": "2026-11-26T05:36:39Z",
-    "version": "3.17.70",
-    "versionCode": 1016
+    "sizeBytes": 231644350,
+    "updatedAt": "2026-11-29T03:03:09Z",
+    "version": "3.17.71",
+    "versionCode": 1018
   },
   "daphne-arm64-release": {
     "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-daphne-arm64-release-8cf2565561a42efa7320/daphne-arm64-release-2.3.0.apks",
