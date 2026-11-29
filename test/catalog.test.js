@@ -8,6 +8,15 @@ const inputs = require("../scripts/catalog/inputs.json");
 const { entry, identity, workflowInputs } = require("../server/catalog/requests");
 const { workshopRelease } = require("../catalog.js");
 
+function loadIndex(github, fetch) {
+  const module = { exports: {} };
+  runInNewContext(readFileSync(require.resolve("../server/catalog"), "utf8"), {
+    module, URL, AbortSignal, fetch,
+    require: id => id === "../../catalog.json" ? catalog : github
+  });
+  return module.exports;
+}
+
 test("catalog browsing reads the configured store by package, independently of release receipts and build credentials", async () => {
   const seen = [];
   const mirror = { resolveLatestXapk: async pkg => {
@@ -45,10 +54,11 @@ test("catalog browsing reads the configured store by package, independently of r
 });
 
 test("the library index lists every selectable edition without reading or sending build receipts", async t => {
-  const origin = t.mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => ({}) }));
+  const origin = t.mock.fn(async () => ({ ok: true, json: async () => ({}) }));
+  const index = loadIndex({ config: () => ({}) }, origin);
   async function get(url) {
     const res = { setHeader() {}, end(body) { this.body = JSON.parse(body); } };
-    await require("../server/catalog")({ method: "GET", url }, res);
+    await index({ method: "GET", url }, res);
     assert.equal(res.statusCode, 200);
     return res.body.apps;
   }
@@ -71,6 +81,39 @@ test("the library index lists every selectable edition without reading or sendin
   assert.equal(origin.mock.callCount(), 0);
   assert.deepEqual(await get("/api/catalog"), catalog.apps);
   assert.equal(origin.mock.callCount(), 1);
+});
+
+test("release details prefer current GitHub receipts and can fall back during an API outage", async () => {
+  const seed = catalog.apps.find(app => app.id === "epicconquest").variants[0];
+  const current = { ...seed, moduleVersion: "1.2.3", updatedAt: "2099-01-01T00:00:00Z" };
+  let apiWorks = true, apiReads = 0, fallbackReads = 0;
+  const index = loadIndex({
+    config: () => ({ githubToken: "test" }),
+    async githubRequest(_, req) {
+      apiReads++;
+      assert.match(req.apiPath, /\/contents\/ready\.json\?ref=workshop-ready$/);
+      assert.equal(req.accept, "application/vnd.github.raw+json");
+      return apiWorks ? { status: 200, body: JSON.stringify({ [seed.id]: current }) } : { status: 503 };
+    }
+  }, async () => {
+    fallbackReads++;
+    return { ok: true, json: async () => ({ [seed.id]: seed }) };
+  });
+  async function get(url) {
+    const res = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(body) { this.body = JSON.parse(body); } };
+    await index({ method: "GET", url }, res);
+    return res;
+  }
+  await get("/api/catalog?view=library");
+  assert.equal(apiReads, 0);
+  const response = await get("/api/catalog");
+  assert.equal(response.body.apps.find(app => app.id === "epicconquest").variants[0].moduleVersion, current.moduleVersion);
+  assert.equal(response.headers["vercel-cdn-cache-control"], "public, s-maxage=30");
+  assert.equal(fallbackReads, 0);
+  apiWorks = false;
+  const fallback = await get("/api/catalog");
+  assert.equal(fallback.body.apps.find(app => app.id === "epicconquest").variants[0].moduleVersion, seed.moduleVersion);
+  assert.equal(fallbackReads, 1);
 });
 
 test("the row always shows one confirmed app version and file details require a matching release", () => {

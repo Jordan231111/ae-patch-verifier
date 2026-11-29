@@ -1,6 +1,8 @@
 const catalog = require("../../catalog.json");
+const { config, githubRequest } = require("../../api/_shared/github");
 const repository = "Jordan231111/ae-patch-verifier";
 const origin = `https://github.com/${repository}/releases/download/`;
+const readyBranch = "workshop-ready";
 const library = JSON.stringify({ apps: catalog.apps.map(({ id, name, statusUrl, workshopUrl, variants }) => ({
   id, name, statusUrl, workshopUrl,
   variants: variants.map(({ id, packageName, label, architecture, workshopUrl }) =>
@@ -38,21 +40,34 @@ async function handler(req, res) {
     res.statusCode = 405;
     return res.end();
   }
+  const libraryOnly = new URL(req.url, "https://localhost").searchParams.get("view") === "library";
   res.setHeader("content-type", "application/json; charset=utf-8");
   res.setHeader("cache-control", "public, max-age=30");
-  res.setHeader("vercel-cdn-cache-control", "public, s-maxage=60, stale-while-revalidate=300");
+  res.setHeader("vercel-cdn-cache-control", libraryOnly ? "public, s-maxage=60, stale-while-revalidate=300" : "public, s-maxage=30");
   res.statusCode = 200;
   if (req.method === "HEAD") return res.end();
-  if (new URL(req.url, "https://localhost").searchParams.get("view") === "library") {
-    return res.end(library);
-  }
+  if (libraryOnly) return res.end(library);
+  const cfg = config();
   let records;
-  try {
-    const response = await fetch(`https://raw.githubusercontent.com/${repository}/workshop-ready/ready.json`,
-      { signal: AbortSignal.timeout(2500) });
-    if (response.ok) records = await response.json();
-  } catch {
-    // The deploy snapshot contains real, persistent releases and survives an origin outage.
+  if (cfg.githubToken) {
+    try {
+      const response = await githubRequest({ ...cfg, githubTimeoutMs: 1500 }, {
+        method: "GET", apiPath: `/repos/${repository}/contents/ready.json?ref=${readyBranch}`,
+        accept: "application/vnd.github.raw+json"
+      });
+      if (response.status === 200) records = JSON.parse(response.body);
+    } catch {
+      // The public copy is available during an authenticated API outage.
+    }
+  }
+  if (!records) {
+    try {
+      const response = await fetch(`https://raw.githubusercontent.com/${repository}/${readyBranch}/ready.json`,
+        { signal: AbortSignal.timeout(cfg.githubToken ? 1000 : 2500) });
+      if (response.ok) records = await response.json();
+    } catch {
+      // The deploy snapshot survives an origin outage.
+    }
   }
   res.end(JSON.stringify(mergeReady(catalog, records)));
 }
