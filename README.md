@@ -7,7 +7,7 @@
 The app library shows the current version of each selected Android package. Editions of the same package share a store lookup. Opening release details or sorting by Recent loads the verified bundle records on demand. A download request rechecks the publisher release and completed module build. An exact input match reuses its verified immutable download. Concurrent requests for the same edition share one build.
 
 - Another Eden Global uses Google Play. Japan explicitly uses the ARM64 APKPure variant. Release and debug module editions are separate assets.
-- Epic Conquest 2 and Rust Axion use the modules and producer packaging tools pinned in `scripts/catalog/inputs.json`. Each producer has its own reviewed contract.
+- Epic Conquest 2 uses the latest completed module release from its configured branch. Rust Axion uses its reviewed pinned module. Both use the producer packaging tools pinned in `scripts/catalog/inputs.json`.
 - Wizardry Variants Daphne uses the signed ARM64 APKPure release and the pinned Daphne LSPosed module. The bundle stores the verified APKs directly to shorten packaging.
 - OnceWorld tries Google Play first, with an exact-version, original-signer-checked APKPure fallback. AllRelic uses APKPure.
 - ReLevel uses its separate 15-minute background preparation flow.
@@ -18,7 +18,7 @@ The workflow verifies the complete publisher split set, selected module, signing
 
 After verification, a raw Actions artifact can start delivery while the job archives the same bytes as a permanent GitHub Release. The transfer receipt and permanent release publish concurrently so that retries on the temporary receipt do not delay the permanent file. The client checks the artifact's run, name, size, expiry and digest before using a signed storage URL. The server redirects downloads without buffering or recompressing them. If temporary delivery is unavailable, polling continues to the permanent release.
 
-The `workshop-ready` branch contains current receipts and request claims. `/api/catalog` merges valid receipts with supported edition metadata. Retired signing identities cannot be served as current downloads. `catalog.json` may omit a download until the edition has a valid production receipt.
+The `workshop-ready` branch contains current receipts and request claims. `/api/catalog` merges valid receipts with supported edition metadata. Delivery confirms that the published asset still matches its receipt and can rebuild a missing file. Retired signing identities cannot be served as current downloads. `catalog.json` may omit a download until the edition has a valid production receipt.
 
 The on-demand target is **less than 60 seconds from click to first file bytes**, including cold requests. This is a target, not a promise about GitHub scheduling or upstream transfers. Queue time, source transfer, packaging, upload and first-byte latency must be measured separately. ReLevel is prepared on its own schedule.
 

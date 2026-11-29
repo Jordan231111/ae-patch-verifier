@@ -3,6 +3,7 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import os
 import random
@@ -66,9 +67,14 @@ def stage_asset(key, version, path, fingerprint):
         # GitHub can leave an empty staging asset after an interrupted upload.
         api(f'releases/assets/{asset["id"]}', "DELETE")
         asset = None
-    if not asset and release["draft"]:
+    if not asset:
         if path.name != filename:
             raise ValueError("Staged bundle has the wrong filename")
+        if not release["draft"]:
+            # Recover a deleted file under its existing content-addressed release.
+            with path.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != fingerprint:
+                    raise ValueError("Staged bundle does not match its published checksum")
         gh("release", "upload", tag, str(path), "-R", REPO)
         assets = api(f'releases/{release["id"]}/assets')
         asset = next((a for a in assets if a["name"] == filename), None)
@@ -104,6 +110,21 @@ def read_record(path):
 
 def ready_file():
     return read_record("ready.json")
+
+
+def has_published_asset(variant, record):
+    digest = record["sha256"]
+    tag = f"catalog-{variant}-{digest[:20]}"
+    name = bundle_name(variant, record["version"])
+    url = f"https://github.com/{REPO}/releases/download/{tag}/{name}"
+    if record.get("downloadUrl") != url:
+        return False
+    release = api(f"releases/tags/{tag}")
+    if not release or release.get("draft") is not False or release.get("tag_name") != tag:
+        return False
+    return any(asset.get("name") == name and asset.get("state") == "uploaded"
+               and asset.get("digest") == f"sha256:{digest}" and asset.get("size") == record["sizeBytes"]
+               and asset.get("browser_download_url") == url for asset in release.get("assets", []))
 
 
 def announce(variant, record):

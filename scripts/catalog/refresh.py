@@ -17,7 +17,7 @@ import time
 import urllib.request
 
 from bundle import certificate, digest, verify_bundle
-from publish import bundle_name, delivery_dir, ready_file
+from publish import bundle_name, delivery_dir, has_published_asset, ready_file
 from ae_inputs import verify_bundle_inputs
 
 
@@ -109,6 +109,17 @@ def build_private(target, variant, root, output):
     spec = INPUTS[target["app"]]
     if spec.get("source") and target["source"] != spec["source"]:
         raise ValueError("The requested store does not match the pinned source")
+    tracks_module = bool(spec.get("moduleRef"))
+    if tracks_module:
+        module_sha = target["module"]
+        module_digest = target.get("moduleDigest", "")
+        if not re.fullmatch(r"[a-f0-9]{40}", module_sha) or not re.fullmatch(r"[a-f0-9]{64}", module_digest):
+            raise ValueError("The requested module release is missing its commit or checksum")
+        module_tag = f"module-{module_sha}"
+    else:
+        module_tag, module_digest = spec["moduleTag"], spec["moduleSha256"]
+        if target["module"] != module_digest:
+            raise ValueError("The requested private input has changed")
     package = variant["packageName"]
     env = {**child_env(), "GH_TOKEN": os.environ["MODULE_READ_TOKEN"]}
     module = root / "module.apk"
@@ -125,8 +136,8 @@ def build_private(target, variant, root, output):
         raise ValueError("The requested private recipe changed before this build started")
     with ThreadPoolExecutor(max_workers=4) as pool:
         originals = pool.submit(verified_originals, package, target, root, spec["sourceSigner"])
-        prebuilt = pool.submit(private_file, ["release", "download", spec["moduleTag"],
-                              "-R", spec["repository"], "-p", spec["moduleAsset"], "-O", "-"], env, module, spec["moduleSha256"])
+        prebuilt = pool.submit(private_file, ["release", "download", module_tag,
+                              "-R", spec["repository"], "-p", spec["moduleAsset"], "-O", "-"], env, module, module_digest)
         companion = pool.submit(download_companion, root / "companion.apk") if target["app"] == "epicconquest" else None
         downloads = []
         for name, fingerprint in packager["files"].items():
@@ -157,11 +168,25 @@ def build_private(target, variant, root, output):
         raise ValueError("Configured signer differs from the selected shared identity")
     # This is the existing pinned private packager. Only its final APK set may be published.
     archive_args = ["--fast-archive"] if packager["fastArchive"] else []
-    subprocess.run([sys.executable, tools / "package-lspatch.py", "--module", module, "--output", output, *archive_args, *companion_args, *apks],
+    packager_receipt = root / "packager-receipt.json"
+    if tracks_module:
+        archive_args += ["--receipt", packager_receipt]
+    subprocess.run([sys.executable, tools / "package-lspatch.py", "--module", module, "--output", output,
+                    *archive_args, *companion_args, *apks],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=signing, timeout=480)
     print(f"Signed bundle produced in {time.monotonic() - prepared:.2f}s.", flush=True)
-    return {"moduleDigest": spec["moduleSha256"], "moduleVersion": spec["moduleVersion"],
-            "recipe": selected_recipe}
+    metadata = {"moduleDigest": module_digest, "recipe": selected_recipe}
+    if tracks_module:
+        receipt = json.loads(packager_receipt.read_bytes())
+        source = receipt["module_source"]
+        version = source["versionName"]
+        if (source["moduleCommit"] != module_sha or receipt["module_sha256"] != module_digest
+                or not re.fullmatch(r"[\w.+-]+", version, re.ASCII)):
+            raise ValueError("The packaged module does not match the requested release")
+        metadata.update(moduleSha=module_sha, moduleVersion=version)
+    else:
+        metadata["moduleVersion"] = spec["moduleVersion"]
+    return metadata
 
 
 def prepare(target, existing):
@@ -170,7 +195,8 @@ def prepare(target, existing):
     if not re.fullmatch(r"[a-f0-9]{64}", target["key"]):
         raise ValueError("Invalid release identity")
     current = ready_file()[0].get(variant["id"], variant)
-    if current.get("requestKey") == target["key"] and not os.getenv("VERIFY_ONLY") == "true":
+    verify_only = os.getenv("VERIFY_ONLY") == "true"
+    if current.get("requestKey") == target["key"] and not verify_only and has_published_asset(variant["id"], current):
         print("This release is already available.")
         return
     if current.get("sha256") != target["previous"]:
@@ -188,8 +214,6 @@ def prepare(target, existing):
                 metadata.update(moduleDigest=input_receipt["moduleSha256"], recipe=input_receipt["recipe"],
                                 companionDigest=input_receipt["companionSha256"], loaderBuild=input_receipt["loaderBuild"])
         else:
-            if target["module"] != INPUTS[app["id"]]["moduleSha256"]:
-                raise ValueError("The requested private input has changed")
             output = root / "bundle.apks"
             metadata = build_private(target, variant, root, output)
         verify_args = (output, variant["packageName"], target["version"],
@@ -199,7 +223,7 @@ def prepare(target, existing):
         print(f"Finished file and Android signatures verified in {time.monotonic() - started:.2f}s.", flush=True)
         if receipt["versionCode"] < current["versionCode"]:
             raise ValueError("The delivered app is older than the published version")
-        if os.getenv("VERIFY_ONLY") == "true":
+        if verify_only:
             print(f'Verified {variant["id"]} {receipt["version"]} ({receipt["versionCode"]}).')
             return
         directory = delivery_dir()

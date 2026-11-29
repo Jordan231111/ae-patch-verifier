@@ -167,9 +167,13 @@ async function resolveModuleCommit(cfg, moduleSource, options = {}) {
   // Main may use the newest completed build. Other variants require their
   // exact branch HEAD, never a pre-fork ancestor from main.
   if (shas) {
+    const matches = commit => {
+      const sha = String(commit?.sha).toLowerCase();
+      return options.requireDigest ? Boolean(shas.get(sha)) : shas.has(sha);
+    };
     const withPrebuilt = moduleSource === "main"
-      ? commits.find(c => c && shas.has(String(c.sha).toLowerCase()))
-      : (shas.has(head.sha.toLowerCase()) ? head : null);
+      ? commits.find(matches)
+      : (matches(head) ? head : null);
     if (withPrebuilt) {
       chosen = withPrebuilt;
       prebuilt = true;

@@ -10,6 +10,11 @@ const hash = "a".repeat(64);
 const raw = { ...variant, variant: variant.id, version: "2.0", versionCode: variant.versionCode + 1,
   requestKey: key, sha256: hash, runId: 10, artifactId: 21, expiresAt: "2099-01-01T00:00:00Z" };
 const ticket = { key, nonce: "1795127145798-1234abcd", time: Date.now(), version: raw.version, runId: 10, transfer: raw };
+const tag = `catalog-${variant.id}-${hash.slice(0, 20)}`;
+const name = `${variant.id}-${raw.version}.apks`;
+const url = `https://github.com/Jordan231111/ae-patch-verifier/releases/download/${tag}/${name}`;
+const record = { ...raw, downloadUrl: url, updatedAt: "2098-01-01T00:00:00Z" };
+const publishedAsset = { name, state: "uploaded", digest: "sha256:" + hash, size: raw.sizeBytes, browser_download_url: url };
 
 test("a fast receipt is specific to the edition, signer, request, run and file lifetime", () => {
   assert.equal(transferRecord(variant, key, ticket), raw);
@@ -72,18 +77,66 @@ test("an unavailable temporary transfer waits for the verified permanent file", 
   const { call, state } = setup(t, false);
   assert.equal(JSON.parse((await call("status")).body).status, "preparing");
   assert.equal((await call("download")).statusCode, 409);
-  const tag = `catalog-${variant.id}-${hash.slice(0, 20)}`;
-  const name = `${variant.id}-${raw.version}.apks`;
-  const url = `https://github.com/Jordan231111/ae-patch-verifier/releases/download/${tag}/${name}`;
-  state.oldRelease = { draft: false, tag_name: tag, assets: [{ name, state: "uploaded", digest: "sha256:" + hash, browser_download_url: url }] };
+  state.oldRelease = { draft: false, tag_name: tag, assets: [publishedAsset] };
   assert.equal((await call("download")).headers.location, url);
   state.oldRelease.draft = true;
+  state.records[variant.id] = record;
+  assert.equal(JSON.parse((await call("status")).body).status, "preparing");
   assert.equal((await call("download")).statusCode, 409);
-  state.records[variant.id] = { ...raw, downloadUrl: url, updatedAt: "2098-01-01T00:00:00Z" };
+  state.oldRelease.draft = false;
   assert.equal(JSON.parse((await call("status")).body).downloadUrl, url);
   assert.equal((await call("download")).headers.location, url);
 });
 
+test("a removed release no longer hides a working verified transfer", async t => {
+  const { call, state, signed } = setup(t);
+  state.records[variant.id] = record;
+  const status = JSON.parse((await call("status")).body);
+  assert.equal(status.status, "ready");
+  assert.equal(status.transferUrl, signed);
+  assert.equal((await call("download")).headers.location, signed);
+});
+
+test("an absent published file can be rebuilt for the same inputs", async t => {
+  const source = { source: "google-play", versionName: raw.version, updatedAt: 123 };
+  const play = require("../api/_shared/googleplay");
+  const inputs = require("../scripts/catalog/inputs.json");
+  const { recipe } = require("../api/_shared/recipes");
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(play, "resolveLatestPlayListing", async () => source);
+  t.mock.method(github, "config", () => ({ githubOwner: "Jordan231111", githubRepo: "ae-patch-verifier", githubRef: "main" }));
+  let readyRecord, dispatched;
+  let release = { draft: false, tag_name: tag, assets: [publishedAsset] };
+  t.mock.method(github, "githubJson", async (_, method, path, body) => {
+    if (method === "GET") {
+      if (path.includes("/contents/ready.json")) return { content: Buffer.from(JSON.stringify({ [variant.id]: readyRecord })).toString("base64") };
+      if (path.includes("/releases/tags/") && release) return release;
+      throw Object.assign(new Error("Not found"), { status: 404 });
+    }
+    if (method === "PUT") return { content: { sha: "claim" } };
+    assert.equal(method, "POST");
+    dispatched = JSON.parse(body.inputs.candidate);
+    return {};
+  });
+  delete require.cache[require.resolve("../server/catalog/requests")];
+  const { build, identity } = require("../server/catalog/requests");
+  const requestKey = identity(variant, source, { sha: inputs.rustaxion.moduleSha256, recipe: recipe("rustaxion") });
+  readyRecord = { ...record, requestKey };
+  const req = { method: "POST", url: "/api/catalog/build", headers: { "content-type": "application/json" }, body: { variant: variant.id } };
+  async function request() {
+    const res = { setHeader() {}, end(body) { this.body = JSON.parse(body); } };
+    await build(req, res);
+    return res;
+  }
+  assert.equal((await request()).body.downloadUrl, url);
+  assert.equal(dispatched, undefined);
+  now += 11000;
+  release = null;
+  assert.equal((await request()).statusCode, 202);
+  assert.equal(dispatched.key, requestKey);
+  assert.equal(dispatched.previous, hash);
+});
 
 test("an upload can become readable on a later poll without trusting incomplete storage metadata", async t => {
   const { call, state } = setup(t);

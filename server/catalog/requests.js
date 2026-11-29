@@ -77,19 +77,22 @@ async function version(req, res) {
 }
 
 async function moduleFor(cfg, app, v) {
-  if (inputs[app.id]) {
-    return { sha: inputs[app.id].moduleSha256, recipe: recipe(app.id) };
+  const spec = inputs[app.id];
+  const selectedRecipe = recipe(app.id);
+  if (spec && !spec.moduleRef) {
+    return { sha: spec.moduleSha256, recipe: selectedRecipe };
   }
-  const moduleConfig = app.id === "onceworld" ? onceworldModuleConfig(cfg)
+  let moduleConfig = app.id === "onceworld" ? onceworldModuleConfig(cfg)
     : app.id === "allrelic" ? allrelicModuleConfig(cfg) : cfg;
-  const asset = app.id === "onceworld" ? "app-lsposed-release.apk" : `app-${v.flavor || "release"}.apk`;
-  const module = await resolveModuleCommit(moduleConfig, "main", { requireAsset: asset });
-  if (!module.prebuilt) throw new Error("The selected module build is not ready");
-  if (app.id === "anothereden") {
-    if (!/^[a-f0-9]{64}$/.test(module.assetDigest || "")) throw new Error("The selected module release has no verified artifact digest");
-    return { ...module, recipe: recipe(app.id) };
+  if (spec?.moduleRef) {
+    const [moduleOwner, moduleRepo] = spec.repository.split("/");
+    moduleConfig = { ...cfg, moduleOwner, moduleRepo, moduleRef: spec.moduleRef };
   }
-  return { ...module, recipe: recipe(app.id) };
+  const asset = spec?.moduleAsset || (app.id === "onceworld" ? "app-lsposed-release.apk" : `app-${v.flavor || "release"}.apk`);
+  const requireDigest = Boolean(spec?.moduleRef) || app.id === "anothereden";
+  const module = await resolveModuleCommit(moduleConfig, "main", { requireAsset: asset, requireDigest });
+  if (!module.prebuilt) throw new Error("The selected module build is not ready");
+  return { ...module, recipe: selectedRecipe };
 }
 
 function identity(v, source, module) {
@@ -169,13 +172,38 @@ function currentVariant(v, records) {
   return mergeReady({ apps: [{ variants: [v] }] }, records).apps[0].variants[0];
 }
 
+async function publishedDownload(cfg, v, sha256, record) {
+  const tag = `catalog-${v.id}-${sha256.slice(0, 20)}`;
+  const repository = `${cfg.githubOwner}/${cfg.githubRepo}`;
+  try {
+    const release = await githubJson(cfg, "GET", `/repos/${repository}/releases/tags/${tag}`);
+    if (release.draft !== false || release.tag_name !== tag || !Array.isArray(release.assets)) return null;
+    for (const asset of release.assets) {
+      if (!asset || typeof asset.name !== "string" || !asset.name.startsWith(v.id + "-")
+          || !/^[\w.-]+\.apks$/.test(asset.name) || asset.state !== "uploaded" || asset.digest !== `sha256:${sha256}`
+          || !Number.isSafeInteger(asset.size) || asset.size < 1) continue;
+      const url = `https://github.com/${repository}/releases/download/${tag}/${asset.name}`;
+      if (url === asset.browser_download_url && (!record || (url === record.downloadUrl && asset.size === record.sizeBytes))) return url;
+    }
+    return null;
+  } catch (error) {
+    if (error.status !== 404) throw error;
+    return null;
+  }
+}
+
+async function publishedReady(cfg, current, key) {
+  if (current.requestKey !== key || !current.downloadUrl) return null;
+  return await publishedDownload(cfg, current, current.sha256, current) ? ready(current) : null;
+}
+
 async function joinRequest(cfg, app, variant, key, ticket) {
   if (ticket?.key !== key) return null;
   const transfer = await availableTransfer(cfg, variant, key, ticket);
   if (transfer) return transfer;
   if (await runState(cfg, app, ticket) === "pending") return waiting(variant, ticket);
   const current = currentVariant(variant, (await readFile(cfg, "ready.json")).data);
-  return current.requestKey === key ? ready(current) : null;
+  return publishedReady(cfg, current, key);
 }
 
 async function start(cfg, app, v) {
@@ -188,8 +216,10 @@ async function start(cfg, app, v) {
     throw new Error("The original release could not be confirmed");
   }
   const key = identity(v, source, module);
-  if (current.requestKey === key && current.version === source.versionName
-      && (!source.versionCode || current.versionCode === Number(source.versionCode))) return ready(current);
+  if (current.version === source.versionName && (!source.versionCode || current.versionCode === Number(source.versionCode))) {
+    const published = await publishedReady(cfg, current, key);
+    if (published) return published;
+  }
   const path = `requests/${v.id}.json`;
   let claim = await readFile(cfg, path);
   const joined = await joinRequest(cfg, app, v, key, claim.data);
@@ -248,40 +278,26 @@ async function start(cfg, app, v) {
 async function poll(cfg, app, v, key) {
   const [file, claim] = await Promise.all([readFile(cfg, "ready.json"), readFile(cfg, `requests/${v.id}.json`)]);
   const current = currentVariant(v, file.data);
-  if (current.requestKey === key) return ready(current);
+  const published = await publishedReady(cfg, current, key);
+  if (published) return published;
   const transfer = await availableTransfer(cfg, v, key, claim.data);
   if (transfer) return transfer;
   if (claim.data?.key === key && await runState(cfg, app, claim.data) === "pending") return waiting(v, claim.data);
   // Publication can finish between the initial read and the Actions status response.
   const latest = currentVariant(v, (await readFile(cfg, "ready.json")).data);
-  return latest.requestKey === key ? ready(latest) : { status: "failed", variant: v.id,
+  return await publishedReady(cfg, latest, key) || { status: "failed", variant: v.id,
     message: "The release could not be prepared or has changed. Check again to retry." };
 }
 
 async function download(cfg, v, key, sha256) {
   const cached = cachedRedirect(v, key, sha256);
   if (cached) return cached;
-  const [files, claim] = await Promise.all([readFile(cfg, "ready.json"), readFile(cfg, `requests/${v.id}.json`)]);
-  const permanent = currentVariant(v, files.data);
-  if (permanent.requestKey === key && permanent.sha256 === sha256) return permanent.downloadUrl;
+  // The immutable file can outlive its request ticket, or become public while a visitor waits.
+  const permanent = await publishedDownload(cfg, v, sha256);
+  if (permanent) return permanent;
+  const claim = await readFile(cfg, `requests/${v.id}.json`);
   const record = transferRecord(v, key, claim.data);
-  if (record?.sha256 === sha256) {
-    const url = await transferRedirect(cfg, v, record);
-    if (url) return url;
-  }
-  // A previously offered file can outlive its request ticket or be promoted during this lookup.
-  const tag = `catalog-${v.id}-${sha256.slice(0, 20)}`;
-  const base = `repos/${cfg.githubOwner}/${cfg.githubRepo}`;
-  try {
-    const release = await githubJson(cfg, "GET", `/${base}/releases/tags/${tag}`);
-    const asset = release.assets?.find(a => a.digest === `sha256:${sha256}` && a.state === "uploaded"
-      && a.name.startsWith(v.id + "-") && /^[\w.-]+\.apks$/.test(a.name));
-    const expected = asset && `https://github.com/${cfg.githubOwner}/${cfg.githubRepo}/releases/download/${tag}/${asset.name}`;
-    return !release.draft && release.tag_name === tag && expected === asset?.browser_download_url ? expected : null;
-  } catch (error) {
-    if (error.status !== 404) throw error;
-    return null;
-  }
+  return record?.sha256 === sha256 ? transferRedirect(cfg, v, record) : null;
 }
 
 function handler(action) {

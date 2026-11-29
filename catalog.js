@@ -24,6 +24,7 @@
   const maxBuildWait = 12 * 60 * 1000;
   const receipts = new Map();
   let receiptRequest;
+  let receiptsExpireAt = 0;
   let entries = [];
   let loaded = false;
 
@@ -459,15 +460,19 @@
   }
 
   function loadReceipts() {
-    if (receiptRequest) return;
+    if (receiptRequest || Date.now() < receiptsExpireAt) return;
     receiptRequest = json("/api/catalog", 4000).then(validatedApps).then(apps => {
       for (const app of apps) for (const variant of app.variants) {
         // A download can finish while this older catalog snapshot is in flight.
-        if (variant.downloadUrl && !receipts.has(variant.id)) receipts.set(variant.id, variant);
+        const current = receipts.get(variant.id);
+        if (variant.downloadUrl && (!current || Date.parse(variant.updatedAt) > Date.parse(current.updatedAt))) {
+          receipts.set(variant.id, variant);
+        }
       }
+      receiptsExpireAt = Date.now() + 60000;
       for (const entry of entries) if (!entry.live && !entry.details.hidden) updateRelease(entry);
       if (sort.value === "recent") sortList();
-    }).catch(() => { receiptRequest = null; });
+    }).catch(() => {}).finally(() => { receiptRequest = null; });
   }
 
   function createEntry(app) {
@@ -594,6 +599,7 @@
   function refreshVisibleStores() {
     if (document.visibilityState === "visible") {
       for (const entry of entries) if (!entry.live) void checkStore(entry);
+      if (sort.value === "recent" || entries.some(entry => !entry.live && !entry.details.hidden)) loadReceipts();
     }
   }
   function applySort() {
