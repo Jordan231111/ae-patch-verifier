@@ -127,7 +127,7 @@ jobs:
       - uses: android-actions/setup-android@v4.0.0
         if: steps.plan.outputs.changed == 'true' && steps.plan.outputs.recovered_tag == ''
         with:
-          packages: ndk;29.0.14206865
+          packages: ndk;30.0.16248370
       - name: Build the disposable pre-init capture helper
         if: steps.plan.outputs.changed == 'true' && steps.plan.outputs.recovered_tag == ''
         run: |
@@ -208,7 +208,7 @@ jobs:
           java-version: '25'
       - uses: android-actions/setup-android@v4.0.0
         with:
-          packages: build-tools;37.0.0 ${{ needs.inspect.outputs.recovered_tag == '' && 'ndk;29.0.14206865' || '' }}
+          packages: build-tools;37.0.0 ${{ needs.inspect.outputs.recovered_tag == '' && 'ndk;30.0.16248370' || '' }}
       - name: Load shared Android signing identity
         env:
           TEMPLATE_KS_BASE64: ${{ secrets.TEMPLATE_KS_BASE64 }}
