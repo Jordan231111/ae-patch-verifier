@@ -99,16 +99,16 @@
     "versionCode": 526
   },
   "onceworld-arm64-release": {
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-onceworld-arm64-release-d21211e19e7ac8c739d3/onceworld-arm64-release-3.0.6.apks",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-onceworld-arm64-release-434a4f502c47c83402d1/onceworld-arm64-release-3.1.0.apks",
     "moduleSha": "81f24f1c4e2746f352b795b0a3740fadac928908",
     "recipe": "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "requestKey": "4fa79e38c92c65805356110a0a9e3f3e6689d82e31c4311559e53b89fcf744f3",
-    "sha256": "d21211e19e7ac8c739d38b4bb21bf600c67dcf400a4fd62c0461055d0c70861b",
+    "requestKey": "b3e80f79e2366006602e2d07a3e2877f577664aeacee2b8108c0bcce166019e3",
+    "sha256": "434a4f502c47c83402d15d81f4a17988bc04d6d3f76e7a3d07a3a2ba3a530274",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "sizeBytes": 291388702,
-    "updatedAt": "2026-11-26T05:32:31Z",
-    "version": "3.0.6",
-    "versionCode": 156
+    "sizeBytes": 291376414,
+    "updatedAt": "2026-12-04T04:31:17Z",
+    "version": "3.1.0",
+    "versionCode": 159
   },
   "rustaxion-arm64-release": {
     "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-rustaxion-arm64-release-be38561015c337518151/rustaxion-arm64-release-1.4.2.apks",
