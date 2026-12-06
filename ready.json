@@ -72,15 +72,15 @@
     "versionCode": 1018
   },
   "daphne-arm64-release": {
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-daphne-arm64-release-8cf2565561a42efa7320/daphne-arm64-release-2.3.0.apks",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-daphne-arm64-release-2b38b66465efba2a405f/daphne-arm64-release-2.3.0.apks",
     "moduleDigest": "6f1172380751996591499b75a723c254124cd14fb3792b7681370200548ae00a",
     "moduleVersion": "3.0.2",
     "recipe": "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1/74ab6d7ac0c793314ebba06fb2fb6f37337d8c43",
-    "requestKey": "471542822ec7795df473d8d52768137540c92b303a6c276e4ca65f7086e706d5",
-    "sha256": "8cf2565561a42efa7320dca3294d5c2a5df3bceb7647d78cd22e06c9397876c8",
+    "requestKey": "9805c022d3ad4c23adf6d2206025415faffabfd3c4c6a579d0212de22d2c0f28",
+    "sha256": "2b38b66465efba2a405f4de1e67eec0961e6843bcd895f1474097861e2570baf",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
     "sizeBytes": 318009149,
-    "updatedAt": "2026-11-27T04:28:56Z",
+    "updatedAt": "2026-12-06T08:47:59Z",
     "version": "2.3.0",
     "versionCode": 23446
   },
