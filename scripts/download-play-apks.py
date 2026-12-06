@@ -20,7 +20,7 @@ from httpx import TransportError
 from catalog.bundle import badging
 
 
-class Unavailable(Exception):
+class Unavailable(RuntimeError):
     """Play could not supply the requested release within the APK set contract."""
 
 

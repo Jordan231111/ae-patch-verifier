@@ -31,7 +31,7 @@ def child_env(*extra):
     return {name: value for name, value in os.environ.items() if name in names}
 
 
-def download_original(package, target, root, locale):
+def download_original(package, target, root, locale="en-US"):
     folder = root / "play"
     subprocess.run([sys.executable, ROOT / "scripts/download-play-apks.py", "--package", package,
                     "--architecture", "arm64-v8a", "--locale", locale, "--expected-version", target["version"],
