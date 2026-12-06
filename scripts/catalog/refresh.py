@@ -26,46 +26,18 @@ CATALOG = json.loads((ROOT / "catalog.json").read_bytes())["apps"]
 INPUTS = json.loads((ROOT / "scripts/catalog/inputs.json").read_bytes())
 
 
-def mirror_version(package):
-    return json.loads(subprocess.check_output(
-        ["node", ROOT / "scripts/catalog/lookup.js", package], timeout=85))
-
-
-def play(package, folder, *options):
-    # Each subprocess gets only the credentials it uses. Its diagnostic output stays on the runner.
-    result = subprocess.run([sys.executable, ROOT / "scripts/download-play-apks.py", "--package", package,
-                    "--architecture", "arm64-v8a", "--account-email", os.getenv("PLAY_EMAIL", ""),
-                    "--metadata-source", "google-play", "--fast-transfer", "--output", folder, *options],
-                   check=True, capture_output=True, timeout=330,
-                   env=child_env("GPLAYDL_API_KEY"))
-    # Forward only numeric timing lines; store credentials and signed URLs stay on the runner.
-    for timing in re.findall(rb"^\[source\] (?:Transferred \d+ Play files|Play delivery metadata ready) in \d+\.\d+s\.$",
-                             result.stdout, re.M):
-        print(timing.decode("ascii"), flush=True)
-
-
 def child_env(*extra):
     names = {"PATH", "HOME", "LANG", "TMPDIR", "ANDROID_HOME", "ANDROID_SDK_ROOT", "JAVA_HOME", *extra}
     return {name: value for name, value in os.environ.items() if name in names}
 
 
-def download_original(package, target, root):
+def download_original(package, target, root, locale):
     folder = root / "play"
-    if target["source"] == "google-play":
-        try:
-            play(package, folder, "--expected-version", target["version"])
-            return folder
-        except (OSError, subprocess.SubprocessError):
-            print("Play could not deliver this release. Checking the equivalent signed ARM64 mirror.")
-    version, code = target["version"], target["code"]
-    if target["source"] != "apkpure" or not code:
-        mirror = mirror_version(package)
-        if mirror["versionName"] != version or (code and str(code) != str(mirror["versionCode"])):
-            raise ValueError("The mirror does not have the selected release")
-        code = mirror["versionCode"]
-    folder = root / "mirror"
-    subprocess.run(["bash", ROOT / "scripts/download-apkpure-xapk.sh", package, "arm64-v8a",
-                    str(code), version, folder], check=True, timeout=360, env=child_env())
+    subprocess.run([sys.executable, ROOT / "scripts/download-play-apks.py", "--package", package,
+                    "--architecture", "arm64-v8a", "--locale", locale, "--expected-version", target["version"],
+                    "--expected-version-code", str(target["code"] or 0), "--metadata-source", target["source"],
+                    "--apkpure-fallback", "--fast-transfer", "--output", folder], check=True, timeout=690,
+                   env=child_env("GPLAYDL_API_KEY", "GPLAYDL_GLOBAL_EMAIL", "GPLAYDL_JP_EMAIL", "PLAY_EMAIL"))
     return folder
 
 
@@ -85,12 +57,12 @@ def download_companion(destination):
     return ["--google-companion", destination]
 
 
-def verified_originals(package, target, root, source_signer):
-    folder = download_original(package, target, root)
+def verified_originals(package, target, root, source_signer, locale):
+    folder = download_original(package, target, root, locale)
     manifest = json.loads((folder / "manifest.json").read_bytes())
     if manifest.get("expansions") or any(folder.rglob("*.obb")):
         raise ValueError("The source has expansion files outside the installable APK set")
-    if manifest["package_name"] != package or manifest["version_name"] != target["version"]:
+    if manifest["package_name"] != package or target["version"] not in ("unknown", manifest["version_name"]):
         raise ValueError("Source manifest disagrees with the intended release")
     apks = []
     for split in manifest["split_apks"]:
@@ -107,8 +79,6 @@ def verified_originals(package, target, root, source_signer):
 def build_private(target, variant, root, output):
     started = time.monotonic()
     spec = INPUTS[target["app"]]
-    if spec.get("source") and target["source"] != spec["source"]:
-        raise ValueError("The requested store does not match the pinned source")
     tracks_module = bool(spec.get("moduleRef"))
     if tracks_module:
         module_sha = target["module"]
@@ -135,7 +105,8 @@ def build_private(target, variant, root, output):
     if target.get("recipe") != selected_recipe:
         raise ValueError("The requested private recipe changed before this build started")
     with ThreadPoolExecutor(max_workers=4) as pool:
-        originals = pool.submit(verified_originals, package, target, root, spec["sourceSigner"])
+        originals = pool.submit(verified_originals, package, target, root, spec["sourceSigner"],
+                                "ja-JP" if variant.get("region") == "japan" else "en-US")
         prebuilt = pool.submit(private_file, ["release", "download", module_tag,
                               "-R", spec["repository"], "-p", spec["moduleAsset"], "-O", "-"], env, module, module_digest)
         companion = pool.submit(download_companion, root / "companion.apk") if target["app"] == "epicconquest" else None
@@ -216,7 +187,7 @@ def prepare(target, existing):
         else:
             output = root / "bundle.apks"
             metadata = build_private(target, variant, root, output)
-        verify_args = (output, variant["packageName"], target["version"],
+        verify_args = (output, variant["packageName"], None if target["version"] == "unknown" else target["version"],
                        INPUTS["sharedSigning"]["certificateSha256"], target["code"])
         started = time.monotonic()
         receipt = verify_bundle(*verify_args)

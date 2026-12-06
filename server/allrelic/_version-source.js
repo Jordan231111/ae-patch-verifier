@@ -1,11 +1,8 @@
-const { resolveLatestXapk, resolveXapkVariant } = require("../../api/_shared/apkpure.js");
+const { resolveBuildVersion } = require("../../api/_shared/googleplay.js");
 
-async function resolveVersion(game, { preflight = false } = {}) {
-  const latest = await resolveLatestXapk(game.packageName);
-  if (preflight) {
-    await resolveXapkVariant(game.packageName, latest.versionCode, game.architecture, latest.versionName);
-  }
-  return { ...latest, architecture: game.architecture, source: "apkpure" };
+async function resolveVersion(game) {
+  const release = await resolveBuildVersion(game.packageName, { country: "jp", language: "ja" });
+  return { ...release, architecture: game.architecture };
 }
 
 module.exports = { resolveVersion };

@@ -7,11 +7,7 @@ const {
   githubJson,
   resolveModuleCommit
 } = require("../_shared/github.js");
-const { resolveLatestPlayListing } = require("../_shared/googleplay.js");
-const {
-  resolveLatestXapk,
-  resolveXapkVariant
-} = require("../_shared/apkpure.js");
+const { resolveBuildVersion } = require("../_shared/googleplay.js");
 
 const GAMES = {
   global: {
@@ -19,16 +15,14 @@ const GAMES = {
     defaultName: "AnotherEden_Global",
     playCountry: "us",
     playLanguage: "en",
-    playLocale: "en-US",
-    source: "google-play"
+    playLocale: "en-US"
   },
   japan: {
     packageName: "net.wrightflyer.anothereden",
     defaultName: "AnotherEden_Japan",
     playCountry: "jp",
     playLanguage: "ja",
-    playLocale: "ja-JP",
-    source: "apkpure"
+    playLocale: "ja-JP"
   }
 };
 
@@ -44,23 +38,10 @@ async function dispatchGithubBuild({ region, moduleVariant, moduleSource }) {
 
   const game = GAMES[region] || GAMES.global;
   const target = targetFor(moduleSource);
-  const releaseLookup = game.source === "apkpure"
-    ? resolveLatestXapk(game.packageName).then(async release => {
-        // `version=latest` can point at APKPure's 32-bit default even when this
-        // builder requires ARM64. Confirm the exact ABI exists before spending
-        // a GitHub runner on a build that cannot produce an installable APKS.
-        await resolveXapkVariant(
-          game.packageName,
-          release.versionCode,
-          target.architecture,
-          release.versionName
-        );
-        return release;
-      })
-    : resolveLatestPlayListing(game.packageName, {
-        country: game.playCountry,
-        language: game.playLanguage
-      });
+  const releaseLookup = resolveBuildVersion(game.packageName, {
+    country: game.playCountry,
+    language: game.playLanguage
+  });
   const [moduleCommit, release] = await Promise.all([
     resolveModuleCommit(cfg, moduleSource, {
       preferPrebuilt: true,
@@ -94,7 +75,7 @@ async function dispatchGithubBuild({ region, moduleVariant, moduleSource }) {
         packageName: game.packageName,
         architecture: target.architecture,
         runtimeTarget: target.runtimeTarget,
-        sourceKind: game.source,
+        sourceKind: release.source,
         expectedVersionCode: release.versionCode ? String(release.versionCode) : "0",
         expectedVersionName: release.versionName,
         playLocale: game.playLocale,
@@ -112,7 +93,7 @@ async function dispatchGithubBuild({ region, moduleVariant, moduleSource }) {
     targetLabel: target.label,
     versionCode: release.versionCode,
     versionName: release.versionName,
-    source: game.source,
+    source: release.source,
     moduleSource,
     moduleShortSha: moduleCommit.shortSha,
     moduleRef: moduleCommit.ref,

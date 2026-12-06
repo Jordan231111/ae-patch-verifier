@@ -85,6 +85,7 @@ jobs:
           EXPECTED_VERSION_NAME: ${{ inputs.expectedVersionName }}
           METADATA_SOURCE: ${{ inputs.metadataSource }}
           GPLAYDL_API_KEY: ${{ secrets.GPLAYDL_API_KEY }}
+          GPLAYDL_JP_EMAIL: ${{ secrets.GPLAYDL_JP_EMAIL }}
           GPLAYDL_ACCOUNT_EMAIL: ${{ secrets.GPLAYDL_GLOBAL_EMAIL }}
           MODULE_SHA: ${{ inputs.moduleSha }}
           MODULE_ASSET: ${{ inputs.moduleAsset }}

@@ -48,7 +48,7 @@ on:
         type: choice
         options: [phone-arm64]
       sourceKind:
-        description: Game package source
+        description: Source of the requested version metadata
         required: true
         type: choice
         options: [google-play, apkpure]
@@ -102,7 +102,8 @@ jobs:
           EXPECTED_VERSION_CODE: ${{ inputs.expectedVersionCode }}
           EXPECTED_VERSION_NAME: ${{ inputs.expectedVersionName }}
           PLAY_LOCALE: ${{ inputs.playLocale }}
-          PLAY_ACCOUNT_EMAIL: ${{ secrets.GPLAYDL_GLOBAL_EMAIL }}
+          GPLAYDL_GLOBAL_EMAIL: ${{ secrets.GPLAYDL_GLOBAL_EMAIL }}
+          GPLAYDL_JP_EMAIL: ${{ secrets.GPLAYDL_JP_EMAIL }}
           GPLAYDL_API_KEY: ${{ secrets.GPLAYDL_API_KEY }}
           MODULE_SHA: ${{ inputs.moduleSha }}
           MODULE_ASSET_DIGEST: ${{ inputs.moduleDigest }}
@@ -123,10 +124,7 @@ jobs:
           [[ "$MODULE_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$MODULE_SOURCE" == main ]]
           test -n "$EXPECTED_VERSION_NAME"
-          if [ "$SOURCE_KIND" = google-play ]; then
-            test -n "$GPLAYDL_API_KEY"
-            test -n "$PLAY_ACCOUNT_EMAIL"
-          fi
+          test -n "$GPLAYDL_API_KEY"
           test -n "$MODULE_REPO"
           test -n "$GH_TOKEN"
 
@@ -146,22 +144,11 @@ jobs:
           } >> "$GITHUB_ENV"
 
           (
-            if [ "$SOURCE_KIND" = google-play ]; then
-              bash scripts/install-play-client.sh
-              python3 scripts/download-play-apks.py \
-                --package "$PACKAGE_NAME" \
-                --architecture "$ARCHITECTURE" \
-                --locale "$PLAY_LOCALE" \
-                --account-email "$PLAY_ACCOUNT_EMAIL" \
-                --expected-version "$EXPECTED_VERSION_NAME" \
-                --fast-transfer \
-                --metadata-source google-play \
-                --output "$WORK/source"
-            else
-              bash scripts/download-apkpure-xapk.sh \
-                "$PACKAGE_NAME" "$ARCHITECTURE" "$EXPECTED_VERSION_CODE" \
-                "$EXPECTED_VERSION_NAME" "$WORK/source"
-            fi
+            bash scripts/install-play-client.sh
+            python3 scripts/download-play-apks.py \
+              --package "$PACKAGE_NAME" --architecture "$ARCHITECTURE" --locale "$PLAY_LOCALE" \
+              --expected-version-code "$EXPECTED_VERSION_CODE" --expected-version "$EXPECTED_VERSION_NAME" \
+              --metadata-source "$SOURCE_KIND" --fast-transfer --apkpure-fallback --output "$WORK/source"
           ) &
           SOURCE_PID=$!
 

@@ -28,19 +28,16 @@ requireText(route, "requireAsset: game.moduleAsset", "resolved commits must own 
 requireText(route, "expectedVersionName", "OnceWorld dispatch must pin the preferred release name");
 requireText(route, "metadataSource", "OnceWorld dispatch must identify its metadata source");
 requireText(versionRoute, "resolvePreferredVersion", "OnceWorld version route must use the preferred source resolver");
-requireText(versionSource, "resolveLatestPlayListing", "Google Play must be the preferred metadata source");
-requireText(versionSource, "resolveLatestXapk", "APKPure metadata fallback must remain available");
+requireText(versionSource, "resolveBuildVersion", "Use the shared Play version resolver");
 requireText(playMetadata, 'source: "google-play"', "Google Play metadata must identify its source");
 requireText(playMetadata, "AF_initDataCallback", "Google Play metadata parser must use listing data");
 
 for (const needle of [
   "bash scripts/install-play-client.sh",
   "download-play-apks.py",
-  "onceworld_prepare_google_play",
-  "onceworld_prepare_apkpure",
-  "Google Play primary failed",
-  "APKPure is still on",
-  "manifest.json"
+  "--apkpure-fallback",
+  "--expected-version-code",
+  "source.env"
 ]) {
   requireText(sourceFetcher, needle, `OnceWorld source fallback contract missing: ${needle}`);
 }
@@ -53,10 +50,6 @@ for (const needle of [
 ]) {
   requireText(playDownloader, needle, `Optimized Google Play downloader contract missing: ${needle}`);
 }
-if (sourceFetcher.indexOf("onceworld_prepare_google_play") > sourceFetcher.indexOf("onceworld_prepare_apkpure")) {
-  throw new Error("Google Play must remain ahead of APKPure in the source fallback chain");
-}
-
 for (const needle of [
   "LSPATCH_VERSION: v1.2-487",
   "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165",

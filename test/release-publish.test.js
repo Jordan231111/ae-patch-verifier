@@ -86,8 +86,7 @@ test('missing prebuilt returns a retryable error without dispatching module comp
   };
   const build = handler('api/lspatch/build.js', github, {
     crypto: require('node:crypto'),
-    '../_shared/googleplay.js': { resolveLatestPlayListing: async () => ({ versionName: 'future-version' }) },
-    '../_shared/apkpure.js': {}
+    '../_shared/googleplay.js': { resolveBuildVersion: async () => ({ versionName: 'future-version', source: 'google-play' }) }
   });
   const res = response();
   await build({ method: 'POST', body: { region: 'global' } }, res);

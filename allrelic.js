@@ -1,4 +1,4 @@
-/* AllRelic's isolated APKPure/prebuilt-module workshop. */
+/* AllRelic's regional Play/prebuilt-module workshop. */
 function createAllrelicWorkshop({ readJsonSafe, sameOriginApiUrl, sleep }) {
   const element = name => document.getElementById("allrelic" + name);
   const button = element("Button");
@@ -42,14 +42,14 @@ function createAllrelicWorkshop({ readJsonSafe, sameOriginApiUrl, sleep }) {
         json("/api/allrelic/version"), json("/api/allrelic/module/latest")
       ]);
       const game = results[0], mod = results[1];
-      version = game.status === "fulfilled" && /^[1-9][0-9]*$/.test(String(game.value.versionCode))
+      version = game.status === "fulfilled" && (game.value.versionCode === null || /^[1-9][0-9]*$/.test(String(game.value.versionCode)))
         && typeof game.value.versionName === "string" ? game.value : null;
       module = mod.status === "fulfilled" && mod.value.prebuilt === true
         && /^[0-9a-f]{40}$/.test(mod.value.sha || "") ? mod.value : null;
-      element("Version").textContent = version ? "v" + version.versionName : "unavailable";
+      element("Version").textContent = version?.versionName === "unknown" ? "Checked during build" : version ? "v" + version.versionName : "unavailable";
       element("Version").className = "commit-chip " + (version ? "ok" : "warn");
-      element("VersionMeta").textContent = version ? "code " + version.versionCode + " · APKPure · ARM64"
-        : game.reason?.message || "Could not resolve the latest APKPure release";
+      element("VersionMeta").textContent = version ? [version.versionCode && "code " + version.versionCode, "Google Play JP", "ARM64"].filter(Boolean).join(" · ")
+        : game.reason?.message || "Could not resolve the latest Play release";
       element("Module").textContent = module ? module.sha.slice(0, 7) : "unavailable";
       element("Module").className = "commit-chip " + (module ? "ok" : "warn");
       element("ModuleMeta").textContent = module ? "Signed ARKit release" : mod.reason?.message || "ARKit prebuilt is not ready";
@@ -82,7 +82,7 @@ function createAllrelicWorkshop({ readJsonSafe, sameOriginApiUrl, sleep }) {
       timeline("queued");
       const body = await json("/api/allrelic/build", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ versionCode: version.versionCode, versionName: version.versionName })
+        body: JSON.stringify({ versionCode: version.versionCode, versionName: version.versionName, updatedAt: version.updatedAt })
       });
       if (body.mode !== "github" || !/^[0-9]{13}-[0-9a-f]{8}$/.test(body.nonce || "")) throw new Error("Invalid AllRelic build response");
       const endpoint = "/api/allrelic/status?nonce=" + encodeURIComponent(body.nonce);

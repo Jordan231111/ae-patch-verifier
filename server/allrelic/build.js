@@ -28,21 +28,22 @@ module.exports = async function handler(req, res) {
       res.end(JSON.stringify({ message: "Invalid JSON request" }));
       return;
     }
-    if (!body || !/^[1-9][0-9]*$/.test(String(body.versionCode || ""))
-        || typeof body.versionName !== "string" || body.versionName.length > 64) {
+    if (!body || (body.versionCode != null && !/^[1-9][0-9]*$/.test(String(body.versionCode)))
+        || typeof body.versionName !== "string" || !body.versionName || body.versionName.length > 64) {
       res.statusCode = 400;
       res.end(JSON.stringify({ message: "Select the latest AllRelic version before building" }));
       return;
     }
     const [latest, moduleCommit] = await Promise.all([
-      resolveVersion(game, { preflight: true }),
+      resolveVersion(game),
       resolveModuleCommit(allrelicModuleConfig(cfg), "main", {
         preferPrebuilt: true,
         requireAsset: game.moduleAsset
       })
     ]);
-    if (String(body.versionCode) !== String(latest.versionCode)
-        || body.versionName !== latest.versionName) {
+    if ((body.versionCode != null && latest.versionCode != null && String(body.versionCode) !== String(latest.versionCode))
+        || (latest.versionName !== "unknown" && body.versionName !== "unknown" && body.versionName !== latest.versionName)
+        || (body.updatedAt && latest.updatedAt && body.updatedAt !== latest.updatedAt)) {
       res.statusCode = 409;
       res.end(JSON.stringify({ message: "AllRelic updated; review the latest version and build again", latest }));
       return;
@@ -57,8 +58,8 @@ module.exports = async function handler(req, res) {
       `/repos/${cfg.githubOwner}/${cfg.githubRepo}/actions/workflows/${encodeURIComponent(cfg.allrelicWorkflow)}/dispatches`, {
         ref: cfg.githubRef,
         inputs: {
-          versionCode: String(latest.versionCode),
-          versionName: latest.versionName || "unknown",
+          versionCode: String(latest.versionCode || body.versionCode || 0),
+          versionName: latest.versionName === "unknown" ? body.versionName : latest.versionName,
           moduleSha: moduleCommit.sha,
           nonce
         }

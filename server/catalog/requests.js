@@ -1,7 +1,6 @@
 const crypto = require("node:crypto");
 const { config, githubJson, githubRequest, resolveModuleCommit, onceworldModuleConfig, allrelicModuleConfig } = require("../../api/_shared/github");
-const { resolveLatestPlayListing } = require("../../api/_shared/googleplay");
-const { resolveLatestXapk, resolveXapkVariant } = require("../../api/_shared/apkpure");
+const { resolveLatestPlayListing, resolveBuildVersion } = require("../../api/_shared/googleplay");
 const { mergeReady } = require("./index");
 const { transferRecord, cachedRedirect, transferRedirect } = require("./transfer");
 const catalog = require("../../catalog.json");
@@ -36,17 +35,8 @@ async function readFile(cfg, path) {
   }
 }
 
-async function sourceFor(app, v) {
-  if (app.id === "allrelic" || v.region === "japan" || inputs[app.id]?.source === "apkpure") {
-    const source = await resolveLatestXapk(v.packageName);
-    return { ...source, source: "apkpure" };
-  }
-  try {
-    return await resolveLatestPlayListing(v.packageName, { country: "us", language: "en" });
-  } catch (error) {
-    if (app.id === "anothereden") throw error;
-    return { ...await resolveLatestXapk(v.packageName), source: "apkpure" };
-  }
+function listingLocale(variant) {
+  return variant.region === "japan" ? { country: "jp", language: "ja" } : { country: "us", language: "en" };
 }
 
 async function version(req, res) {
@@ -64,7 +54,7 @@ async function version(req, res) {
     return res.end();
   }
   try {
-    const { versionName, versionCode, source } = await sourceFor(app, app.variants.find(v => v.packageName === packageName));
+    const { versionName, versionCode, source } = await resolveLatestPlayListing(packageName, listingLocale(app.variants.find(v => v.packageName === packageName)));
     if (!versionName) throw new Error("Missing store version");
     res.setHeader("cache-control", "public, max-age=60");
     res.setHeader("vercel-cdn-cache-control", "public, s-maxage=300");
@@ -95,13 +85,15 @@ async function moduleFor(cfg, app, v) {
   return { ...module, recipe: selectedRecipe };
 }
 
-function identity(v, source, module) {
+function identity(v, source, module, currentKey) {
   // Play only exposes the version name and update timestamp in its public listing.
   // The packaging workflow then checks the delivered code and signer.
   const fields = [
     v.id, source.source, source.versionName, source.versionCode || null,
     source.updatedAt || null, module.sha
   ];
+  // An unresolved listing can share an in-flight request but never reuse a previously published build.
+  if (source.versionName === "unknown") fields.push(currentKey || null);
   if (module.recipe) fields.push(module.recipe);
   if (module.assetDigest) fields.push(module.assetDigest);
   if (source.source === "google-play") fields.push(inputs.playClientLock);
@@ -138,7 +130,7 @@ function ready(v) {
 }
 
 function waiting(v, ticket) {
-  return { status: "preparing", variant: v.id, version: ticket.version,
+  return { status: "preparing", variant: v.id, version: ticket.version === "unknown" ? null : ticket.version,
     statusUrl: `/api/catalog/status?variant=${encodeURIComponent(v.id)}&key=${ticket.key}` };
 }
 
@@ -208,14 +200,14 @@ async function joinRequest(cfg, app, variant, key, ticket) {
 
 async function start(cfg, app, v) {
   const [source, module, files] = await Promise.all([
-    sourceFor(app, v), moduleFor(cfg, app, v), readFile(cfg, "ready.json")
+    resolveBuildVersion(v.packageName, listingLocale(v)), moduleFor(cfg, app, v), readFile(cfg, "ready.json")
   ]);
   const records = files.data || {};
   const current = currentVariant(v, records);
   if (!source.versionName || (source.versionCode && Number(source.versionCode) < current.versionCode)) {
     throw new Error("The original release could not be confirmed");
   }
-  const key = identity(v, source, module);
+  const key = identity(v, source, module, current.requestKey);
   if (current.version === source.versionName && (!source.versionCode || current.versionCode === Number(source.versionCode))) {
     const published = await publishedReady(cfg, current, key);
     if (published) return published;
@@ -224,9 +216,6 @@ async function start(cfg, app, v) {
   let claim = await readFile(cfg, path);
   const joined = await joinRequest(cfg, app, v, key, claim.data);
   if (joined) return joined;
-  if (source.source === "apkpure" && (!inputs[app.id] || inputs[app.id].source === "apkpure")) {
-    await resolveXapkVariant(v.packageName, source.versionCode, "arm64-v8a", source.versionName);
-  }
   const time = Date.now();
   const nonce = `${time}-${crypto.randomBytes(4).toString("hex")}`;
   const ticket = { key, version: source.versionName, time, nonce };

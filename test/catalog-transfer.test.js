@@ -104,7 +104,7 @@ test("an absent published file can be rebuilt for the same inputs", async t => {
   const { recipe } = require("../api/_shared/recipes");
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
-  t.mock.method(play, "resolveLatestPlayListing", async () => source);
+  t.mock.method(play, "resolveBuildVersion", async () => source);
   t.mock.method(github, "config", () => ({ githubOwner: "Jordan231111", githubRepo: "ae-patch-verifier", githubRef: "main" }));
   let readyRecord, dispatched;
   let release = { draft: false, tag_name: tag, assets: [publishedAsset] };
@@ -154,7 +154,7 @@ for (const sameEdition of [false, true]) {
   test(sameEdition ? "simultaneous visitors join the winning ticket" : "other editions can update Git without repeating store lookups", async t => {
     let lookups = 0, writes = 0, dispatches = 0, competing = null;
     const play = require("../api/_shared/googleplay");
-    t.mock.method(play, "resolveLatestPlayListing", async () => {
+    t.mock.method(play, "resolveBuildVersion", async () => {
       lookups++;
       return { source: "google-play", versionName: "99.0", updatedAt: 123 };
     });

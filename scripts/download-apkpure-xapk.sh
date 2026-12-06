@@ -80,9 +80,9 @@ refresh_variant() {
 download_archive() {
   if command -v aria2c >/dev/null 2>&1; then
     aria2c \
-      --console-log-level=warn --summary-interval=0 \
+      --quiet=true --summary-interval=0 \
       --max-connection-per-server=16 --split=16 --min-split-size=2M \
-      --file-allocation=none --max-tries=3 --retry-wait=2 \
+      --file-allocation=none --max-tries=1 \
       --connect-timeout=20 --timeout=120 \
       --allow-overwrite=true --auto-file-renaming=false \
       --user-agent='Mozilla/5.0 AE Patch Builder' \
@@ -90,7 +90,6 @@ download_archive() {
       "$XAPK_URL"
   else
     curl --fail --silent --show-error \
-      --retry 3 --retry-all-errors --retry-delay 2 \
       --connect-timeout 20 --max-time 600 \
       -A 'Mozilla/5.0 AE Patch Builder' \
       -o "$XAPK_FILE" "$XAPK_URL"
@@ -123,7 +122,7 @@ if ! refresh_variant; then
 fi
 
 downloaded=false
-for attempt in 1 2 3; do
+for attempt in 1 2; do
   echo "[apkpure] attempt $attempt: version=$VERSION_NAME code=$VERSION_CODE abi=$ARCHITECTURE bytes=$EXPECTED_SIZE"
   if download_archive && validate_archive; then
     downloaded=true
@@ -131,8 +130,7 @@ for attempt in 1 2 3; do
   fi
 
   rm -f "$XAPK_FILE" "$XAPK_FILE.aria2"
-  if [ "$attempt" -lt 3 ]; then
-    sleep $((attempt * 2))
+  if [ "$attempt" -lt 2 ]; then
     if ! refresh_variant; then
       apkpure_error "could not refresh the signed download URL"
       exit 1
@@ -141,7 +139,7 @@ for attempt in 1 2 3; do
 done
 
 if [ "$downloaded" != true ]; then
-  apkpure_error "download failed validation after 3 attempts"
+  apkpure_error "download failed validation after 2 attempts"
   exit 1
 fi
 

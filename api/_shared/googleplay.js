@@ -1,6 +1,6 @@
 const https = require("https");
 
-const RETRY_DELAYS_MS = [0, 300, 900];
+const RETRY_DELAYS_MS = [0, 200];
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -17,13 +17,14 @@ function requestListing(packageName, country, language) {
       response.on("data", chunk => { html += chunk; });
       response.on("end", () => {
         if (response.statusCode !== 200) {
-          reject(new Error(`Google Play listing returned HTTP ${response.statusCode || 0}`));
+          reject(Object.assign(new Error(`Google Play listing returned HTTP ${response.statusCode || 0}`),
+            { statusCode: response.statusCode }));
           return;
         }
         resolve(html);
       });
     });
-    request.setTimeout(15000, () => request.destroy(new Error("Google Play listing timed out")));
+    request.setTimeout(4000, () => request.destroy(Object.assign(new Error("Google Play listing timed out"), { code: "ETIMEDOUT" })));
     request.on("error", reject);
   });
 }
@@ -76,12 +77,23 @@ async function resolveLatestPlayListing(packageName, options = {}) {
       };
     } catch (error) {
       lastError = error;
+      if (!error.code && !(error.statusCode >= 500)) break;
     }
   }
 
   throw new Error(
-    `Could not resolve the latest Google Play version after ${RETRY_DELAYS_MS.length} attempts: ${lastError ? lastError.message : "unknown error"}`
+    `Could not resolve the latest Google Play version: ${lastError.message}`
   );
 }
 
-module.exports = { resolveLatestPlayListing };
+// The public listing can be missing during rollouts. Only the build worker has
+// the regional Play accounts, so let it resolve delivery before consulting a mirror.
+async function resolveBuildVersion(packageName, options) {
+  try {
+    return await resolveLatestPlayListing(packageName, options);
+  } catch {
+    return { packageName, versionName: "unknown", versionCode: null, source: "google-play" };
+  }
+}
+
+module.exports = { resolveLatestPlayListing, resolveBuildVersion };

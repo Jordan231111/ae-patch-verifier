@@ -19,17 +19,13 @@ function loadIndex(github, fetch) {
 
 test("catalog browsing reads the configured store by package, independently of release receipts and build credentials", async () => {
   const seen = [];
-  const mirror = { resolveLatestXapk: async pkg => {
-    seen.push(["mirror", pkg]);
-    return { packageName: pkg, versionName: "3.17.71", versionCode: "1018" };
-  } };
-  const play = { resolveLatestPlayListing: async pkg => {
-    seen.push(["play", pkg]);
+  const play = { resolveLatestPlayListing: async (pkg, { country, language }) => {
+    seen.push([country, language, pkg]);
     if (pkg === "games.wfs.anothereden") throw new Error("Listing unavailable");
     return { packageName: pkg, source: "google-play", versionName: "3.2.1", versionCode: null };
   } };
   const dependencies = { "../../catalog.json": catalog, "../../scripts/catalog/inputs.json": inputs,
-    "../../api/_shared/googleplay": play, "../../api/_shared/apkpure": mirror };
+    "../../api/_shared/googleplay": play };
   const module = { exports: {} };
   runInNewContext(readFileSync(require.resolve("../server/catalog/requests"), "utf8"), {
     module, URL, require: id => dependencies[id] || {}
@@ -42,7 +38,7 @@ test("catalog browsing reads the configured store by package, independently of r
   const jp = "net.wrightflyer.anothereden";
   const ec = "com.GacoGames.EC2";
   const result = await lookup(jp);
-  assert.deepEqual(JSON.parse(result.body), { packageName: jp, source: "apkpure", versionName: "3.17.71", versionCode: "1018" });
+  assert.deepEqual(JSON.parse(result.body), { packageName: jp, source: "google-play", versionName: "3.2.1", versionCode: null });
   assert.match(result.headers["vercel-cdn-cache-control"], /s-maxage=/);
   assert.equal(JSON.parse((await lookup(ec)).body).versionName, "3.2.1");
   const failed = await lookup("games.wfs.anothereden");
@@ -50,7 +46,7 @@ test("catalog browsing reads the configured store by package, independently of r
   assert.equal(failed.headers["cache-control"], "no-store");
   for (const pkg of ["work.ponix.relevel", "not.in.catalog"]) assert.equal((await lookup(pkg)).statusCode, 404);
   assert.equal((await lookup(jp, "POST")).statusCode, 405);
-  assert.deepEqual(seen, [["mirror", jp], ["play", ec], ["play", "games.wfs.anothereden"]]);
+  assert.deepEqual(seen, [["jp", "ja", jp], ["us", "en", ec], ["us", "en", "games.wfs.anothereden"]]);
 });
 
 test("the library index lists every selectable edition without reading or sending build receipts", async t => {
@@ -177,7 +173,7 @@ test("ReLevel is excluded from on-demand builds and its timer remains the only p
   assert.equal(workflowInputs(rust.app, rust.variant, candidate, module, "nonce").candidate, JSON.stringify(candidate));
 });
 
-test("Daphne preflights the exact APKPure ARM64 variant before requesting its pinned module build", async () => {
+test("Daphne requests a Japanese Play release without preflighting the fallback", async () => {
   const { app, variant } = entry("daphne-arm64-release");
   const seen = [];
   const config = { githubOwner: "owner", githubRepo: "workshop", githubRef: "main" };
@@ -189,16 +185,12 @@ test("Daphne preflights the exact APKPure ARM64 variant before requesting its pi
     "./index": { mergeReady },
     "./transfer": {},
     "../../api/_shared/googleplay": {
-      resolveLatestPlayListing() { assert.fail("Daphne must use the configured APKPure source"); }
-    },
-    "../../api/_shared/apkpure": {
-      async resolveLatestXapk(packageName) {
-        assert.equal(packageName, variant.packageName);
-        return { versionName: "2.3.0", versionCode: "23446" };
-      },
-      async resolveXapkVariant(...params) {
-        assert.deepEqual(params, [variant.packageName, "23446", "arm64-v8a", "2.3.0"]);
-        seen.push("preflight");
+      async resolveBuildVersion(pkg, { country, language }) {
+        assert.equal(pkg, variant.packageName);
+        assert.equal(country, "jp");
+        assert.equal(language, "ja");
+        seen.push("play");
+        return { source: "google-play", versionName: "2.3.0", versionCode: null };
       }
     },
     "../../api/_shared/github": {
@@ -209,7 +201,7 @@ test("Daphne preflights the exact APKPure ARM64 variant before requesting its pi
         assert.match(path, /\/actions\/workflows\/catalog-ready\.yml\/dispatches$/);
         const candidate = JSON.parse(body.inputs.candidate);
         assert.equal(candidate.app, app.id);
-        assert.equal(candidate.source, "apkpure");
+        assert.equal(candidate.source, "google-play");
         assert.equal(candidate.module, inputs.daphne.moduleSha256);
         assert.equal(candidate.recipe, require("../api/_shared/recipes").recipe(app.id));
         assert.equal(candidate.previous, null);
@@ -230,7 +222,7 @@ test("Daphne preflights the exact APKPure ARM64 variant before requesting its pi
   }, response);
   assert.equal(response.statusCode, 202);
   assert.equal(response.body.status, "preparing");
-  assert.deepEqual(seen, ["preflight", "dispatch"]);
+  assert.deepEqual(seen, ["play", "dispatch"]);
 });
 
 test("only a matching immutable signed asset can replace its own catalog entry", () => {

@@ -6,10 +6,10 @@
 
 The app library shows the current version of each selected Android package. Editions of the same package share a store lookup. Opening release details or sorting by Recent loads the verified bundle records on demand. A download request rechecks the publisher release and completed module build. An exact input match reuses its verified immutable download. Concurrent requests for the same edition share one build.
 
-- Another Eden Global uses Google Play. Japan explicitly uses the ARM64 APKPure variant. Release and debug module editions are separate assets.
+- Another Eden uses GPlayDL with the US account for Global and the Japanese account for Japan. Release and debug module editions are separate assets.
 - Epic Conquest 2 uses the latest completed module release from its configured branch. Rust Axion uses its reviewed pinned module. Both use the producer packaging tools pinned in `scripts/catalog/inputs.json`.
-- Wizardry Variants Daphne uses the signed ARM64 APKPure release and the pinned Daphne LSPosed module. The bundle stores the verified APKs directly to shorten packaging.
-- OnceWorld tries Google Play first, with an exact-version, original-signer-checked APKPure fallback. AllRelic uses APKPure.
+- Wizardry Variants Daphne uses the signed Japanese Play ARM64 release and the pinned Daphne LSPosed module. The bundle stores the verified APKs directly to shorten packaging.
+- AllRelic uses the Japanese Play account. OnceWorld and the other US catalog games use the US account. Builds try the other configured account on availability errors and use APKPure only if Play cannot supply the requested APK set.
 - ReLevel uses its separate 15-minute background preparation flow.
 
 All hosts use **LSPatch 1.2 build 487**, checked against its published SHA-256. EC2 uses signature level **0**, with scoped startup and Google identity support. Other supported catalog hosts use level **2**. Do not substitute another loader or apply EC2's setting globally.
@@ -20,7 +20,7 @@ After verification, a raw Actions artifact can start delivery while the job arch
 
 The `workshop-ready` branch contains current receipts and request claims. `/api/catalog` merges valid receipts with supported edition metadata. Delivery confirms that the published asset still matches its receipt and can rebuild a missing file. Retired signing identities cannot be served as current downloads. `catalog.json` may omit a download until the edition has a valid production receipt.
 
-The on-demand target is **less than 60 seconds from click to first file bytes**, including cold requests. This is a target, not a promise about GitHub scheduling or upstream transfers. Queue time, source transfer, packaging, upload and first-byte latency must be measured separately. ReLevel is prepared on its own schedule.
+The on-demand cold-build target is **30 seconds from click to first bundle bytes**, with a 45-second ceiling. Queue time, source transfer, packaging, upload and first-byte latency must be measured separately. ReLevel is prepared on its own schedule.
 
 ## Shared signing
 
@@ -41,7 +41,7 @@ CI stages the key under `$RUNNER_TEMP`, verifies its certificate, and removes it
 GitHub Actions also uses:
 
 - `AE_MODULE_REPO`, `AE_MODULE_REPO_TOKEN`, `ONCEWORLD_MODULE_REPO` for completed module releases.
-- `GPLAYDL_API_KEY` and `GPLAYDL_GLOBAL_EMAIL` for the selected disposable Play delivery account.
+- `GPLAYDL_API_KEY` and `GPLAYDL_GLOBAL_EMAIL` for US Play delivery, plus `GPLAYDL_JP_EMAIL` for Japanese Play delivery.
 - `RELEVEL_CI_TRANSFER_KEY` for encrypted private inputs between public CI jobs.
 - Source-certificate variables `AE_GLOBAL_SOURCE_CERT_SHA256`, `AE_JAPAN_SOURCE_CERT_SHA256`, `ONCEWORLD_SOURCE_CERT_SHA256`, `ALLRELIC_SOURCE_CERT_SHA256`, and `RELEVEL_SOURCE_CERT_SHA256S`.
 

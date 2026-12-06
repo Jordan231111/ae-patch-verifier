@@ -25,7 +25,7 @@ async function dispatchGithubBuild({ requestedVersionCode, requestedVersionName 
   }
 
   const latest = await resolvePreferredVersion(game);
-  const versionChanged = requestedVersionName
+  const versionChanged = requestedVersionName && requestedVersionName !== "unknown" && latest.versionName !== "unknown"
     ? requestedVersionName !== latest.versionName
     : requestedVersionCode && latest.versionCode && String(requestedVersionCode) !== String(latest.versionCode);
   if (versionChanged) {
@@ -51,9 +51,9 @@ async function dispatchGithubBuild({ requestedVersionCode, requestedVersionName 
         moduleAsset: game.moduleAsset,
         packageName: game.packageName,
         architecture: game.architecture,
-        versionCode: latest.versionCode ? String(latest.versionCode) : "0",
+        versionCode: String(latest.versionCode || requestedVersionCode || 0),
         versionName: latest.source === "apkpure" ? (latest.versionName || "unknown") : "unknown",
-        expectedVersionName: latest.versionName || "unknown",
+        expectedVersionName: latest.versionName === "unknown" ? (requestedVersionName || "unknown") : latest.versionName,
         metadataSource: latest.source || "unknown",
         nonce
       }

@@ -17,19 +17,18 @@ for (const needle of [
   'packageName: "net.wrightflyer.anothereden"',
   'architecture: "arm64-v8a"',
   'runtimeTarget: "phone-arm64"',
-  "resolveLatestPlayListing",
-  "resolveXapkVariant",
+  "resolveBuildVersion",
   "expectedVersionName",
   "moduleSource"
 ]) {
   requireText(route, needle, `Another Eden route contract missing: ${needle}`);
 }
-requireText(route, 'source: "google-play"', "Global Another Eden must use Google Play");
-requireText(route, 'source: "apkpure"', "Japan Another Eden must use the explicit APKPure source");
+requireText(route, 'playLocale: "ja-JP"', "Japan must request the Japanese Play locale");
 
 for (const needle of [
   "download-play-apks.py",
-  "download-apkpure-xapk.sh",
+  "--apkpure-fallback",
+  "GPLAYDL_JP_EMAIL",
   "GPLAYDL_GLOBAL_EMAIL",
   "AE_GLOBAL_SOURCE_CERT_SHA256",
   "AE_JAPAN_SOURCE_CERT_SHA256",
@@ -55,5 +54,5 @@ for (const needle of [
 }
 
 requireText(frontend, "Direct from Google Play", "Global Another Eden UI must identify Google Play as its source");
-requireText(frontend, "APKPure", "Japan Another Eden UI must identify its explicit fallback source");
-console.log("PASS: Global AE uses Google Play and JP AE uses only the explicitly selected optimized APKPure path.");
+requireText(frontend, "Direct from Japanese Google Play", "Japan must identify its regional Play source");
+console.log("PASS: Another Eden uses regional Play delivery with a guarded APKPure fallback.");

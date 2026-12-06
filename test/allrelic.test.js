@@ -31,16 +31,15 @@ function builder({ prebuilt = true, latest = {}, fail } = {}) {
       githubJson: async (...args) => calls.push(args)
     },
     './_config.js': { allrelicConfig: () => ({ packageName: 'com.AllRelic', architecture: 'arm64-v8a', moduleAsset: 'app-release.apk' }) },
-    './_version-source.js': { resolveVersion: async (_, options) => {
-      assert.equal(options.preflight, true);
+    './_version-source.js': { resolveVersion: async () => {
       if (fail) throw fail;
-      return { packageName: 'com.AllRelic', versionCode: '148', versionName: '1.2.4', source: 'apkpure', ...latest };
+      return { packageName: 'com.AllRelic', versionCode: null, versionName: '1.2.4', source: 'google-play', ...latest };
     } }
   });
   return { route, calls };
 }
 
-test('AllRelic dispatch pins APKPure version and a completed release prebuilt', async () => {
+test('AllRelic dispatch preserves an explicitly requested code and a completed release prebuilt', async () => {
   const { route, calls } = builder();
   const res = response();
   await route({ method: 'POST', body: { versionCode: '148', versionName: '1.2.4', packageName: 'wrong' } }, res);
@@ -52,7 +51,7 @@ test('AllRelic dispatch pins APKPure version and a completed release prebuilt', 
   assert.equal(calls[0][3].inputs.packageName, undefined);
   const body = JSON.parse(res.body);
   assert.match(body.statusUrl, /^\/api\/allrelic\/status\?nonce=/);
-  assert.equal(body.source, 'apkpure');
+  assert.equal(body.source, 'google-play');
 });
 
 test('a changed versionCode with the same name cannot build stale AllRelic inputs', async () => {
@@ -82,18 +81,22 @@ test('AllRelic malformed requests are rejected before network dispatch', async (
   assert.equal(res.statusCode, 405); assert.equal(calls.length, 0);
 });
 
-test('AllRelic version resolver uses APKPure only and preflights the requested ABI', async () => {
-  const calls = [];
+test('AllRelic gets its Japanese Play listing without contacting the mirror', async () => {
   const { resolveVersion } = load('server/allrelic/_version-source.js', {
-    '../../api/_shared/apkpure.js': {
-      resolveLatestXapk: async packageName => ({ packageName, versionCode: '148', versionName: '1.2.4' }),
-      resolveXapkVariant: async (...args) => calls.push(args)
-    }
+    '../../api/_shared/googleplay.js': { resolveBuildVersion: async (pkg, locale) => {
+      assert.equal(pkg, 'com.AllRelic');
+      assert.equal(locale.country, 'jp');
+      assert.equal(locale.language, 'ja');
+      return { packageName: pkg, versionCode: null, versionName: '1.2.4', source: 'google-play' };
+    } }
   });
-  const game = { packageName: 'com.AllRelic', architecture: 'arm64-v8a' };
-  const result = await resolveVersion(game, { preflight: true });
-  assert.equal(result.source, 'apkpure');
-  assert.deepEqual(calls[0], ['com.AllRelic', '148', 'arm64-v8a', '1.2.4']);
+  const result = await resolveVersion({ packageName: 'com.AllRelic', architecture: 'arm64-v8a' });
+  assert.equal(result.source, 'google-play');
+  const { route, calls } = builder();
+  const res = response();
+  await route({ method: 'POST', body: result }, res);
+  assert.equal(res.statusCode, 202);
+  assert.equal(calls[0][3].inputs.versionCode, '0');
 });
 
 test('draft, partial and cross-request AllRelic assets are never ready', async () => {

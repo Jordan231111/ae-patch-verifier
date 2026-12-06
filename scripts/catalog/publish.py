@@ -137,12 +137,14 @@ def announce(variant, record):
     for attempt in range(8):
         ticket, revision = read_record(path)
         if (ticket.get("key") != record["requestKey"] or ticket.get("nonce") != os.environ["WORKSHOP_NONCE"]
-                or ticket.get("runId", run_id) != run_id or ticket.get("version") != record["version"]):
+                or ticket.get("runId", run_id) != run_id or ticket.get("version") not in ("unknown", record["version"])):
             print("The original request is no longer current.")
             return
         # GitHub's REST read replica can lag the successful upload. Readers confirm
         # the stored object and its actual expiry before handing out a signed URL.
         now = datetime.now(timezone.utc)
+        if ticket.get("version") == "unknown":
+            ticket["version"] = record["version"]
         ticket.update(runId=run_id, transfer={**record, "variant": variant, "artifactId": asset_id,
                       "runId": run_id, "expiresAt": (now + timedelta(hours=23)).isoformat(),
                       "updatedAt": now.isoformat(timespec="seconds")})

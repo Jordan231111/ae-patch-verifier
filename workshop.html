@@ -716,7 +716,7 @@
         <span class="launch-mark" aria-hidden="true">AR</span>
         <span class="launch-copy">
           <span class="launch-title">AllRelic <span class="route-tag">One click</span></span>
-          <span class="launch-desc">The latest ARM64 APKPure release with ARKit included.</span>
+          <span class="launch-desc">The latest ARM64 release from Japanese Google Play with ARKit included.</span>
           <span class="launch-meta">com.AllRelic</span>
         </span>
       </button>
@@ -804,9 +804,9 @@
     <section id="allrelicPanel" class="card builder allrelic-panel game-panel hidden" role="tabpanel" aria-labelledby="allrelicTab" aria-hidden="true">
       <div class="builder-main">
         <div>
-          <span class="panel-kicker">APKPure &middot; ARKit included</span>
+          <span class="panel-kicker">Japanese Google Play &middot; ARKit included</span>
           <h2>AllRelic ARM64 release</h2>
-          <p class="builder-sub">The latest APKPure release is paired with the latest completed ARKit module. Download the complete .apks and install it with SAI, with re-signing disabled.</p>
+          <p class="builder-sub">The latest ARM64 release is paired with the latest completed ARKit module. Download the complete .apks and install it with SAI, with re-signing disabled.</p>
         </div>
         <dl class="build-spec">
           <div><dt>Package</dt><dd><code>com.AllRelic</code></dd></div>
@@ -816,7 +816,7 @@
       </div>
       <div class="builder-side">
         <div class="field">
-          <div class="field-label">Latest APKPure release</div>
+          <div class="field-label">Latest store release</div>
           <div class="commit-row"><span id="allrelicVersion" class="commit-chip">loading</span><span id="allrelicVersionMeta">Checking AllRelic...</span></div>
         </div>
         <div class="field">
@@ -866,7 +866,7 @@
               <input type="radio" name="region" value="japan">
               <div class="pick-body">
                 <span class="pick-title">Japan</span>
-                <span class="pick-desc">net.wrightflyer.anothereden &middot; Optimized APKPure JP source.</span>
+                <span class="pick-desc">net.wrightflyer.anothereden &middot; Direct from Japanese Google Play.</span>
               </div>
             </label>
           </div>
@@ -1192,7 +1192,8 @@
       const normalized = normalizeOnceworldVersion(value);
       if (!normalized) return null;
       latestOnceworldVersion = normalized;
-      onceworldVersion.textContent = normalized.versionName ? `v${normalized.versionName}` : `code ${normalized.versionCode}`;
+      onceworldVersion.textContent = normalized.versionName === "unknown" ? "Checked during build"
+        : normalized.versionName ? `v${normalized.versionName}` : `code ${normalized.versionCode}`;
       onceworldVersion.className = "commit-chip ok";
       const details = [];
       if (normalized.versionCode) details.push(`code ${normalized.versionCode}`);

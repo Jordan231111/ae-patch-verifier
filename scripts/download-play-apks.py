@@ -5,14 +5,23 @@ import base64
 import gzip
 import hashlib
 import json
+import os
 import re
 import shlex
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
-from gplaydl.api import get_delivery, get_details, purchase
-from gplaydl.auth import ensure_auth
+from gplaydl.api import AuthExpiredError, PlayAPIError, get_delivery, get_details, purchase
+from gplaydl.auth import DispenserError, ensure_auth
+from httpx import TransportError
+
+from catalog.bundle import badging
+
+
+class Unavailable(Exception):
+    """Play could not supply the requested release within the APK set contract."""
 
 
 def play_digest(path: Path) -> str:
@@ -31,11 +40,12 @@ def download_with_aria(files, output: Path, fast_transfer=False) -> None:
         if item["cookies"]:
             cookie = "; ".join(f"{value['name']}={value['value']}" for value in item["cookies"])
             lines.append(f"  header=Cookie: {cookie}")
-    input_file.write_text("\n".join(lines) + "\n")
+    with os.fdopen(os.open(input_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as stream:
+        stream.write("\n".join(lines) + "\n")
 
     base = [
         "aria2c", "--dir", str(output),
-        "--console-log-level=warn", "--summary-interval=0",
+        "--quiet=true", "--summary-interval=0",
         "--max-concurrent-downloads=4", "--max-connection-per-server=16",
         "--split=16", "--file-allocation=none",
         "--allow-overwrite=true", "--auto-file-renaming=false"
@@ -45,8 +55,6 @@ def download_with_aria(files, output: Path, fast_transfer=False) -> None:
     try:
         fetch = input_file
         if fast_transfer:
-            # CDN URLs and cookies are short-lived credentials; report timings only.
-            base.append("--quiet=true")
             # Reconnect a slow CDN range instead of waiting on the last few MiB.
             result = subprocess.run([*base, "--input-file", str(input_file), "--min-split-size=1M",
                                      "--lowest-speed-limit=512K", "--auto-save-interval=1", "--max-tries=1",
@@ -69,71 +77,72 @@ def download_with_aria(files, output: Path, fast_transfer=False) -> None:
         raw = item["raw"]
         final = item["final"]
         if item["gzipped"]:
+            digest = hashlib.sha256()
             with gzip.open(raw, "rb") as source, final.open("wb") as destination:
                 for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    digest.update(chunk)
                     destination.write(chunk)
             raw.unlink()
-        if play_digest(final) != item["sha256"].rstrip("="):
-            raise RuntimeError(f"Google Play hash mismatch for {final.name}")
+            actual = base64.urlsafe_b64encode(digest.digest()).decode().rstrip("=")
+        else:
+            actual = play_digest(final)
+        if actual != item["sha256"].rstrip("="):
+            raise Unavailable(f"Google Play hash mismatch for {final.name}")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--package", required=True)
-    parser.add_argument("--architecture", required=True)
-    parser.add_argument("--locale", default="en-US")
-    parser.add_argument("--account-email", default="")
-    parser.add_argument("--expected-version", default="unknown")
-    parser.add_argument("--metadata-source", required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--fast-transfer", action="store_true", help="Recover slow on-demand CDN transfers using partial files")
-    parser.add_argument("--metadata-only", action="store_true",
-                        help="Check the account's current Play version without purchasing or downloading")
-    args = parser.parse_args()
+def play_metadata(args, arch, email):
+    for attempt in range(2):
+        try:
+            auth = ensure_auth(arch=arch, email=email, force_refresh=bool(attempt))
+            if not auth:
+                raise Unavailable("No Play session available")
+            app = get_details(args.package, auth)
+            if app.package != args.package or not app.version_code or not app.version_string:
+                raise Unavailable("Play did not return a release for this account and device")
+            code = args.expected_version_code or app.version_code
+            if args.metadata_only:
+                return app, app.version_code, None
+            if code == app.version_code and args.expected_version not in ("unknown", app.version_string):
+                raise Unavailable("Play does not offer the requested version to this account")
+            delivery = get_delivery(args.package, code, auth, purchase(args.package, code, auth), locales=[args.locale])
+            return app, code, delivery
+        except (AuthExpiredError, TransportError):
+            if attempt:
+                raise
+        except DispenserError as error:
+            if attempt or error.status not in (502, 503, 504):
+                raise
+        except PlayAPIError as error:
+            if attempt or not re.search(r"HTTP 50[0234]\)", str(error)):
+                raise
 
-    auth_arch = {"arm64-v8a": "arm64", "x86_64": "x86_64"}.get(args.architecture)
-    if not auth_arch:
-        raise RuntimeError(f"Unsupported Google Play architecture: {args.architecture}")
+
+def download_play(args, arch, email, output):
     started = time.monotonic()
-    auth = ensure_auth(arch=auth_arch, email=args.account_email or None)
-    if not auth:
-        raise RuntimeError("Google Play authentication failed")
-    app = get_details(args.package, auth)
+    app, code, delivery = play_metadata(args, arch, email)
     if args.metadata_only:
-        args.output.mkdir(parents=True, exist_ok=True)
+        output.mkdir(parents=True, exist_ok=True)
         metadata = {"package_name": args.package, "version_code": app.version_code,
                     "version_name": app.version_string, "architecture": args.architecture}
-        (args.output / "play-version.json").write_text(json.dumps(metadata, separators=(",", ":")))
+        (output / "play-version.json").write_text(json.dumps(metadata, separators=(",", ":")))
         print(json.dumps(metadata))
         return
-    delivery = get_delivery(
-        args.package,
-        app.version_code,
-        auth,
-        purchase(args.package, app.version_code, auth),
-        locales=[args.locale],
-    )
     if args.fast_transfer:
         print(f"[source] Play delivery metadata ready in {time.monotonic() - started:.2f}s.", flush=True)
     if delivery.additional_files:
-        raise RuntimeError("Google Play returned OBB or asset files outside the APKS contract")
-    if args.metadata_source == "google-play" and args.expected_version != "unknown" \
-            and app.version_string != args.expected_version:
-        raise RuntimeError(
-            f"Google Play delivered {app.version_string} but its listing advertised {args.expected_version}"
-        )
+        raise Unavailable("Google Play returned OBB or asset files outside the APKS contract")
 
-    args.output.mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
     files = []
 
     def add_file(name, url, gzipped_url, sha256, cookies):
         if not re.fullmatch(r"[A-Za-z0-9._-]+\.apk", name) or not sha256:
-            raise RuntimeError(f"Invalid Google Play file metadata for {name}")
+            raise Unavailable("Invalid Google Play file metadata")
         use_gzip = bool(gzipped_url)
-        final = args.output / name
+        final = output / name
         files.append({
             "url": gzipped_url if use_gzip else url,
-            "raw": args.output / f"{name}.gz" if use_gzip else final,
+            "raw": output / f"{name}.gz" if use_gzip else final,
             "final": final,
             "gzipped": use_gzip,
             "sha256": sha256,
@@ -148,23 +157,98 @@ def main() -> None:
 
     expected_split = f"config.{args.architecture.replace('-', '_')}"
     if expected_split not in {entry["id"] for entry in split_entries}:
-        raise RuntimeError(f"Google Play split set is missing {expected_split}")
+        raise Unavailable(f"Google Play split set is missing {expected_split}")
 
-    download_with_aria(files, args.output, args.fast_transfer)
+    download_with_aria(files, output, args.fast_transfer)
+    version = app.version_string
+    if code != app.version_code:
+        # Details describes the current release even when delivery serves an older pinned code.
+        package, version, actual_code, split, _ = badging(output / "base.apk")
+        if (package, actual_code, split) != (args.package, code, "") or args.expected_version not in ("unknown", version):
+            raise Unavailable("The pinned Play APK does not match the requested release")
     manifest = {
         "package_name": args.package,
-        "version_code": app.version_code,
-        "version_name": app.version_string,
+        "version_code": code,
+        "version_name": version,
         "split_apks": [{"id": "base", "file": "base.apk"}, *split_entries],
     }
-    (args.output / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")))
-    (args.output / "source.env").write_text(
-        f"VERSION_CODE={shlex.quote(str(app.version_code))}\n"
-        f"VERSION_NAME={shlex.quote(app.version_string)}\n"
+    (output / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")))
+    (output / "source.env").write_text(
+        f"VERSION_CODE={shlex.quote(str(code))}\n"
+        f"VERSION_NAME={shlex.quote(version)}\n"
         "SOURCE_KIND=google-play\n"
     )
-    print(f"[source] Google Play delivered {app.version_string} code={app.version_code} with {len(files)} parallel files")
+    print(f"[source] Google Play delivered {version} code={code} with {len(files)} parallel files")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--package", required=True)
+    parser.add_argument("--architecture", required=True, choices=("arm64-v8a", "x86_64"))
+    parser.add_argument("--locale", default="en-US")
+    parser.add_argument("--account-email", default="")
+    parser.add_argument("--expected-version", default="unknown")
+    parser.add_argument("--expected-version-code", type=int, default=0)
+    parser.add_argument("--metadata-source", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--fast-transfer", action="store_true", help="Recover slow on-demand CDN transfers using partial files")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--metadata-only", action="store_true", help="Check the current Play version without acquiring the app")
+    mode.add_argument("--apkpure-fallback", action="store_true", help="Allow an exact-version mirror after Play delivery fails")
+    args = parser.parse_args()
+    arch = {"arm64-v8a": "arm64", "x86_64": "x86_64"}[args.architecture]
+    if args.expected_version_code < 0:
+        parser.error("version code must be nonnegative")
+    if not args.apkpure_fallback:
+        download_play(args, arch, args.account_email or None, args.output)
+        return
+
+    jp = os.environ.get("GPLAYDL_JP_EMAIL")
+    us = os.environ.get("GPLAYDL_GLOBAL_EMAIL") or os.environ.get("PLAY_EMAIL")
+    primary, secondary = (jp, us) if args.locale == "ja-JP" else (us, jp)
+    primary = args.account_email or primary
+    if not primary:
+        raise SystemExit("The selected region's GPlayDL account is not configured")
+    if args.output.exists() and any(args.output.iterdir()):
+        raise SystemExit("The source output directory must be empty")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    for email in dict.fromkeys(filter(None, (primary, secondary))):
+        with tempfile.TemporaryDirectory(dir=args.output.parent) as temp:
+            stage = Path(temp) / "play"
+            try:
+                download_play(args, arch, email, stage)
+            except DispenserError as error:
+                if error.status in (502, 503, 504):
+                    break
+                if error.status not in (404, 429):
+                    raise SystemExit(f"GPlayDL authentication service returned HTTP {error.status}") from None
+            except (TransportError, subprocess.CalledProcessError):
+                # The API or CDN transfer already exhausted its network recovery.
+                break
+            except (PlayAPIError, Unavailable, gzip.BadGzipFile, EOFError) as error:
+                print(f"[source] Play delivery unavailable ({type(error).__name__}).", flush=True)
+            else:
+                stage.replace(args.output)
+                return
+
+    print("[source] Play could not supply the requested release. Trying APKPure.", flush=True)
+    scripts = Path(__file__).resolve().parent
+    code, version = args.expected_version_code, args.expected_version
+    if not code:
+        latest = json.loads(subprocess.check_output(["node", scripts / "catalog/lookup.js", args.package]))
+        if version not in ("unknown", latest["versionName"]):
+            raise SystemExit("APKPure does not have the requested version")
+        code, version = latest["versionCode"], latest["versionName"] or "unknown"
+    with tempfile.TemporaryDirectory(dir=args.output.parent) as temp:
+        stage = Path(temp) / "mirror"
+        subprocess.run(["bash", scripts / "download-apkpure-xapk.sh", args.package, args.architecture,
+                        str(code), version, stage], check=True)
+        stage.replace(args.output)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (DispenserError, PlayAPIError, TransportError, Unavailable) as error:
+        # Upstream diagnostics can contain account names or signed delivery URLs.
+        raise SystemExit(f"Google Play request failed ({type(error).__name__})") from None

@@ -6,6 +6,7 @@
       "variants": [
         {
           "id": "allrelic-arm64-release",
+          "region": "japan",
           "architecture": "arm64-v8a",
           "label": "Android",
           "packageName": "com.AllRelic",
@@ -124,6 +125,7 @@
       "variants": [
         {
           "id": "daphne-arm64-release",
+          "region": "japan",
           "architecture": "arm64-v8a",
           "label": "Android",
           "packageName": "jp.co.drecom.wizardry.daphne",

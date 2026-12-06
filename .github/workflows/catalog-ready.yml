@@ -33,6 +33,12 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions/deliver-catalog
+            .github/play-client
+            .github/tools/lspatch
+            api/_shared
+            scripts
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -55,7 +61,6 @@ jobs:
           fi
           echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
       - name: Prepare store delivery client
-        if: fromJSON(inputs.candidate).source == 'google-play'
         run: bash scripts/install-play-client.sh
       - name: Load shared Android signing identity
         env:
@@ -71,7 +76,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MODULE_READ_TOKEN: ${{ secrets.AE_MODULE_REPO_TOKEN }}
-          PLAY_EMAIL: ${{ secrets.GPLAYDL_GLOBAL_EMAIL }}
+          GPLAYDL_JP_EMAIL: ${{ secrets.GPLAYDL_JP_EMAIL }}
+          GPLAYDL_GLOBAL_EMAIL: ${{ secrets.GPLAYDL_GLOBAL_EMAIL }}
           GPLAYDL_API_KEY: ${{ secrets.GPLAYDL_API_KEY }}
           VERIFY_ONLY: ${{ inputs.verify_only }}
           CANDIDATE: ${{ inputs.candidate }}
