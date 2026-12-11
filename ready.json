@@ -85,18 +85,18 @@
     "versionCode": 23472
   },
   "epicconquest-arm64-release": {
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-epicconquest-arm64-release-2a2c8b8636658f36fc51/epicconquest-arm64-release-3.2.1.apks",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-epicconquest-arm64-release-f3c89630135ebaed268d/epicconquest-arm64-release-3.2.2.apks",
     "moduleDigest": "c289c4e4e101f39b0abc1ebda794418e2e31df58ec13711341c85b81b3903fc2",
     "moduleSha": "1ad7c259c697ecbfe333fde769f819a44c673077",
     "moduleVersion": "0.6.13",
     "recipe": "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1/4ff57dac77e068fbb4a52b017892640fdf3e48a5/f9486ecf8d3b69d0722f6e89266febd2f4af9a7a9b430fae4b04b8be51d6dd61",
-    "requestKey": "bbf67b11ef65df6fe1a685ad78d9863684a5d71971b3d3bb681da133d6aac944",
-    "sha256": "2a2c8b8636658f36fc51cf8167d819a8101540da4dbc758ebd15c21eed56e4aa",
+    "requestKey": "62cc9b21faa86883a32aa6fae749714b4b5d2730e8bfaa141107fcf53b2ba73b",
+    "sha256": "f3c89630135ebaed268d063b7f9be08e587ea656ee246c21180abdc297f88c86",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "sizeBytes": 362620861,
-    "updatedAt": "2026-11-29T07:30:43Z",
-    "version": "3.2.1",
-    "versionCode": 526
+    "sizeBytes": 362240408,
+    "updatedAt": "2026-12-11T09:58:16Z",
+    "version": "3.2.2",
+    "versionCode": 536
   },
   "onceworld-arm64-release": {
     "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-onceworld-arm64-release-46c6890faf26e3c4962d/onceworld-arm64-release-3.1.1.apks",
