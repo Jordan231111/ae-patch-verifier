@@ -72,17 +72,17 @@
     "versionCode": 1025
   },
   "daphne-arm64-release": {
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-daphne-arm64-release-4ea9b1316f203fac6b5d/daphne-arm64-release-2.4.0.apks",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-daphne-arm64-release-48c540430185452d3773/daphne-arm64-release-2.5.0.apks",
     "moduleDigest": "6f1172380751996591499b75a723c254124cd14fb3792b7681370200548ae00a",
     "moduleVersion": "3.0.2",
     "recipe": "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1/74ab6d7ac0c793314ebba06fb2fb6f37337d8c43",
-    "requestKey": "67741a31190af06d1f52dc912be5d0deac945e9f635e60d38f53b9843048b532",
-    "sha256": "4ea9b1316f203fac6b5df19054006b87adfc051780d8ef61310e0e17ac1c21da",
+    "requestKey": "941679026f4cac1d92f1674c571b401ccca5d1146dff21af1e0de0767d280c1e",
+    "sha256": "48c540430185452d3773af23fc0bc0204a1a87575afa6a4d10a1a504e229a1a6",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "sizeBytes": 319191523,
-    "updatedAt": "2026-12-10T09:02:55Z",
-    "version": "2.4.0",
-    "versionCode": 23472
+    "sizeBytes": 320574502,
+    "updatedAt": "2026-12-17T12:45:15Z",
+    "version": "2.5.0",
+    "versionCode": 23501
   },
   "epicconquest-arm64-release": {
     "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-epicconquest-arm64-release-a93ad3a9bf8d6fe18d23/epicconquest-arm64-release-3.2.2.apks",
