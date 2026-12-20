@@ -60,20 +60,14 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;37.0.0' >/dev/null
           fi
           echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
-      - name: Prepare store delivery client
-        run: bash scripts/install-play-client.sh
-      - name: Load shared Android signing identity
+      - name: Package the original and verify the finished download
+        id: catalog_bundle
         env:
           TEMPLATE_KS_BASE64: ${{ secrets.TEMPLATE_KS_BASE64 }}
           TEMPLATE_KS_PASS: ${{ secrets.TEMPLATE_KS_PASS }}
           TEMPLATE_KEY_ALIAS: ${{ secrets.TEMPLATE_KEY_ALIAS }}
           TEMPLATE_KEY_PASS: ${{ secrets.TEMPLATE_KEY_PASS }}
           TEMPLATE_CERT_SHA256: ${{ vars.TEMPLATE_CERT_SHA256 }}
-        run: python3 scripts/setup_shared_signing.py
-
-      - name: Package the original and verify the finished download
-        id: catalog_bundle
-        env:
           GH_TOKEN: ${{ github.token }}
           MODULE_READ_TOKEN: ${{ secrets.AE_MODULE_REPO_TOKEN }}
           GPLAYDL_JP_EMAIL: ${{ secrets.GPLAYDL_JP_EMAIL }}

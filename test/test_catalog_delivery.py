@@ -37,7 +37,7 @@ class DeliveryChecks(unittest.TestCase):
         with patch.dict(os.environ, env), patch.object(refresh, "signer_env", return_value=signer), \
                 patch.object(refresh, "download_original", return_value=play) as obtain, \
                 patch.object(refresh, "private_file") as private, patch.object(refresh.subprocess, "run") as build:
-            info = refresh.build_private(self.target, self.variant, self.root, self.root / "out.apks")
+            info = refresh.build_private(self.target, self.variant, self.root, self.root / "out.apks", None)
             obtain.assert_called_once_with(self.variant["packageName"], self.target, self.root, "ja-JP")
             self.assertEqual(private.call_args.args[0], ["release", "download", self.spec["moduleTag"],
                              "-R", self.spec["repository"], "-p", "app-release.apk", "-O", "-"])
@@ -50,14 +50,14 @@ class DeliveryChecks(unittest.TestCase):
             self.assertEqual(args[args.index("--app") + 1], "grandsummoners")
             self.assertEqual(build_apks.HOSTS["grandsummoners"][0], self.variant["packageName"])
             with self.assertRaisesRegex(ValueError, "source release changed"):
-                refresh.build_private(dict(self.target, code=1), self.variant, self.root, self.root / "out.apks")
+                refresh.build_private(dict(self.target, code=1), self.variant, self.root, self.root / "out.apks", None)
             self.assertEqual(build.call_count, 1)
 
     def test_changed_prebuilt_or_recipe_cannot_start_delivery(self):
         with patch.object(refresh, "download_original") as download:
             for key in ["recipe", "module"]:
                 with self.assertRaisesRegex(ValueError, "module or signing recipe"):
-                    refresh.build_private(dict(self.target, **{key: "wrong"}), self.variant, self.root, self.root / "out.apks")
+                    refresh.build_private(dict(self.target, **{key: "wrong"}), self.variant, self.root, self.root / "out.apks", None)
             download.assert_not_called()
 
     def test_archive_signatures_and_full_bundle_digest_are_required(self):
@@ -77,3 +77,43 @@ class DeliveryChecks(unittest.TestCase):
             cert.side_effect = lambda apk, _: "foreign" if apk.name == "config.ja.apk" else "pin"
             with self.assertRaisesRegex(ValueError, "Split does not match"):
                 bundle.verify_bundle(path, "game", "1.2", "pin", 12)
+
+    def test_signer_check_is_required_before_packaging_and_never_passes_other_service_tokens(self):
+        from concurrent.futures import Future
+        signing = Future()
+        signing.set_result({"TEMPLATE_CERT_SHA256": self.variant["signer"]})
+        with patch.dict(os.environ, GH_TOKEN="fixture", MODULE_READ_TOKEN="other", GPLAYDL_API_KEY="fixture"):
+            env = refresh.signer_env(signing)
+            for name in ["GH_TOKEN", "MODULE_READ_TOKEN", "GPLAYDL_API_KEY"]:
+                self.assertNotIn(name, env)
+        wrong = Future()
+        wrong.set_result({"TEMPLATE_CERT_SHA256": "0" * 64})
+        with self.assertRaisesRegex(ValueError, "Configured signer"):
+            refresh.signer_env(wrong)
+        failed = Future()
+        failed.set_exception(ValueError("Staging failed"))
+        with self.assertRaisesRegex(ValueError, "Staging failed"):
+            refresh.signer_env(failed)
+
+    def test_store_loader_rejects_changed_missing_or_unpinned_wheels_before_import(self):
+        from play_client import verified_wheels
+        folder = self.root / ".github/play-client"
+        folder.mkdir(parents=True)
+        pins = self.root / "scripts/catalog/inputs.json"
+        pins.parent.mkdir(parents=True)
+        path = folder / "fixture-1-py3-none-any.whl"
+        path.write_bytes(b"fixture")
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        lock = folder / "requirements.txt"
+        lock.write_text(f"fixture==1 --hash=sha256:{sha}\n")
+        pins.write_text(json.dumps({"playClientLock": hashlib.sha256(lock.read_bytes()).hexdigest()}))
+        self.assertEqual(verified_wheels(self.root), [path])
+        path.write_bytes(b"wrong")
+        with self.assertRaises(ValueError):
+            verified_wheels(self.root)
+        path.unlink()
+        with self.assertRaises(ValueError):
+            verified_wheels(self.root)
+        lock.write_bytes(b"")
+        with self.assertRaises(ValueError):
+            verified_wheels(self.root)

@@ -14,6 +14,10 @@ import tempfile
 import time
 from pathlib import Path
 
+from catalog.play_client import load_play_client
+
+load_play_client()
+
 from gplaydl.api import AuthExpiredError, PlayAPIError, get_delivery, get_details, purchase
 from gplaydl.auth import DispenserError, ensure_auth
 from httpx import TransportError

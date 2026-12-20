@@ -42,7 +42,6 @@ jobs:
           GPLAYDL_API_KEY: ${{ secrets.GPLAYDL_API_KEY }}
           PLAY_ACCOUNT_EMAIL: ${{ secrets.GPLAYDL_GLOBAL_EMAIL }}
         run: |
-          bash scripts/install-play-client.sh
           python scripts/download-play-apks.py --package work.ponix.relevel --architecture arm64-v8a \
             --metadata-source google-play --account-email "$PLAY_ACCOUNT_EMAIL" \
             --metadata-only --output "$RUNNER_TEMP/play-version"
@@ -318,7 +317,6 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name relevel-inputs --dir "$RUNNER_TEMP/inputs"
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name relevel-candidate --dir "$RUNNER_TEMP/candidate"
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name relevel-validation --dir "$RUNNER_TEMP/report"
-          bash scripts/install-play-client.sh
           python scripts/download-play-apks.py --package work.ponix.relevel --architecture arm64-v8a \
             --metadata-source google-play --account-email "$PLAY_ACCOUNT_EMAIL" --metadata-only --output "$RUNNER_TEMP/current"
           ARGS=()

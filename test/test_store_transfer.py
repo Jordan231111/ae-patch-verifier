@@ -17,7 +17,7 @@ import refresh
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("play_source", ROOT / "scripts/download-play-apks.py")
 source = importlib.util.module_from_spec(spec)
-with patch.object(sys, "path", [str(ROOT / "scripts"), *map(str, (ROOT / ".github/play-client").glob("*.whl")), *sys.path]):
+with patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
     spec.loader.exec_module(source)
 
 

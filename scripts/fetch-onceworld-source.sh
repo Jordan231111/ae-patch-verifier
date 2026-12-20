@@ -4,7 +4,6 @@ set -Eeuo pipefail
 
 version=$EXPECTED_VERSION_NAME
 if [[ "$version" == unknown ]]; then version=${FALLBACK_VERSION_NAME:-unknown}; fi
-bash scripts/install-play-client.sh
 python3 scripts/download-play-apks.py \
   --package "$PACKAGE_NAME" --architecture "$ARCHITECTURE" --locale en-US \
   --account-email "${GPLAYDL_ACCOUNT_EMAIL:-}" --expected-version "$version" \

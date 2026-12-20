@@ -149,7 +149,6 @@ jobs:
           } >> "$GITHUB_ENV"
 
           (
-            bash scripts/install-play-client.sh
             python3 scripts/download-play-apks.py \
               --package "$PACKAGE_NAME" --architecture "$ARCHITECTURE" --locale "$PLAY_LOCALE" \
               --expected-version-code "$EXPECTED_VERSION_CODE" --expected-version "$EXPECTED_VERSION_NAME" \

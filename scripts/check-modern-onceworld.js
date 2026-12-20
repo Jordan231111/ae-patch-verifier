@@ -32,7 +32,6 @@ requireText(playMetadata, 'source: "google-play"', "Google Play metadata must id
 requireText(playMetadata, "AF_initDataCallback", "Google Play metadata parser must use listing data");
 
 for (const needle of [
-  "bash scripts/install-play-client.sh",
   "download-play-apks.py",
   "--apkpure-fallback",
   "--expected-version-code",
@@ -44,6 +43,7 @@ for (const needle of [
   '"--max-concurrent-downloads=4"',
   '"--max-connection-per-server=16"',
   '"--split=16"',
+  "load_play_client()",
   "gzipped_url",
   "Google Play hash mismatch"
 ]) {

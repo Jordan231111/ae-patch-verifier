@@ -66,7 +66,6 @@ jobs:
           WORK="$RUNNER_TEMP/allrelic-lspatch"
           mkdir -p "$WORK"/{source,module,tools}
           (
-            bash scripts/install-play-client.sh
             python3 scripts/download-play-apks.py \
               --package com.AllRelic --architecture arm64-v8a --locale ja-JP \
               --expected-version-code "$VERSION_CODE" --expected-version "$VERSION_NAME" \

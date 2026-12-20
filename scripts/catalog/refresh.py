@@ -76,15 +76,14 @@ def verified_originals(package, target, root, source_signer, locale):
     return apks
 
 
-def signer_env():
-    signing = {**child_env(), **{name: os.environ[name] for name in (
-        "TEMPLATE_KS_PATH", "TEMPLATE_KS_PASS", "TEMPLATE_KEY_ALIAS", "TEMPLATE_KEY_PASS", "TEMPLATE_CERT_SHA256")}}
+def signer_env(identity):
+    signing = {**child_env(), **identity.result()}
     if signing["TEMPLATE_CERT_SHA256"] != INPUTS["sharedSigning"]["certificateSha256"]:
         raise ValueError("Configured signer differs from the selected shared identity")
     return signing
 
 
-def build_grand_summoners(target, variant, root, output):
+def build_grand_summoners(target, variant, root, output, identity):
     spec = INPUTS["grandsummoners"]
     patcher = INPUTS["anotherEdenPatcher"]
     recipe = "/".join((patcher["sha256"], INPUTS["sharedSigning"]["certificateSha256"]))
@@ -105,7 +104,7 @@ def build_grand_summoners(target, variant, root, output):
     kind = "google-play" if "SOURCE_KIND=google-play" in (source / "source.env").read_text().splitlines() else "apkpure"
     prepared = time.monotonic()
     print(f"Original app and signed prebuilt ready in {prepared - started:.2f}s.", flush=True)
-    signing = signer_env()
+    signing = signer_env(identity)
     sha = spec["moduleTag"].removeprefix("module-")
     subprocess.run([sys.executable, ROOT / "scripts/catalog/build_apks.py", "--app", "grandsummoners",
                     "--source", source, "--source-kind", kind, "--module", module, "--module-sha", sha,
@@ -119,9 +118,9 @@ def build_grand_summoners(target, variant, root, output):
             "recipe": recipe, "loaderBuild": patcher["build"]}
 
 
-def build_private(target, variant, root, output):
+def build_private(target, variant, root, output, identity):
     if target["app"] == "grandsummoners":
-        return build_grand_summoners(target, variant, root, output)
+        return build_grand_summoners(target, variant, root, output, identity)
     started = time.monotonic()
     spec = INPUTS[target["app"]]
     tracks_module = bool(spec.get("moduleRef"))
@@ -178,7 +177,7 @@ def build_private(target, variant, root, output):
             companion_args = companion.result()
     prepared = time.monotonic()
     print(f"Original app and checked private inputs ready in {prepared - started:.2f}s.", flush=True)
-    signing = signer_env()
+    signing = signer_env(identity)
     # This is the existing pinned private packager. Only its final APK set may be published.
     archive_args = ["--fast-archive"] if packager["fastArchive"] else []
     packager_receipt = root / "packager-receipt.json"
@@ -202,7 +201,7 @@ def build_private(target, variant, root, output):
     return metadata
 
 
-def prepare(target, existing):
+def prepare(target, existing, identity=None):
     app = next(a for a in CATALOG if a["id"] == target["app"] and not a.get("statusUrl"))
     variant = next(v for v in app["variants"] if v["id"] == target["variant"])
     if not re.fullmatch(r"[a-f0-9]{64}", target["key"]):
@@ -228,7 +227,7 @@ def prepare(target, existing):
                                 companionDigest=input_receipt["companionSha256"], loaderBuild=input_receipt["loaderBuild"])
         else:
             output = root / "bundle.apks"
-            metadata = build_private(target, variant, root, output)
+            metadata = build_private(target, variant, root, output, identity)
         verify_args = (output, variant["packageName"], None if target["version"] == "unknown" else target["version"],
                        INPUTS["sharedSigning"]["certificateSha256"], target["code"])
         started = time.monotonic()
@@ -261,4 +260,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["private", "existing"])
     args = parser.parse_args()
-    prepare(json.loads(os.environ["CANDIDATE"]), args.command == "existing")
+    target = json.loads(os.environ["CANDIDATE"])
+    if args.command == "existing":
+        prepare(target, True)
+    else:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from setup_shared_signing import NAMES, stage_signing
+
+        # Keep signing data out of store, repository and upload processes. Check the
+        # certificate while fetching the receipt and originals, then join before signing.
+        values = {name: os.environ.pop(name, "") for name in NAMES}
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            identity = worker.submit(stage_signing, values)
+            prepare(target, False, identity)
