@@ -80,5 +80,13 @@
   },
   "sharedSigning": {
     "certificateSha256": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1"
+  },
+  "grandsummoners": {
+    "repository": "Jordan231111/grand-summoners-lsposed",
+    "moduleTag": "module-17b06e5d0d1f735b4b742002da8bfeb154ae2f73",
+    "moduleAsset": "app-release.apk",
+    "moduleVersion": "0.5.0",
+    "moduleSha256": "c9a4babc007fa52c942436a0f0e227dc9b2427c4328b9e4a510826d06938a4a1",
+    "sourceSigner": "75024b5049691f19a01510b7fe2f3b4b76ca7afae2a6712c119dd51c46b64850"
   }
 }

@@ -3,10 +3,10 @@ const { config, githubRequest } = require("../../api/_shared/github");
 const repository = "Jordan231111/ae-patch-verifier";
 const origin = `https://github.com/${repository}/releases/download/`;
 const readyBranch = "workshop-ready";
-const library = JSON.stringify({ apps: catalog.apps.map(({ id, name, statusUrl, workshopUrl, variants }) => ({
-  id, name, statusUrl, workshopUrl,
-  variants: variants.map(({ id, packageName, label, architecture, workshopUrl }) =>
-    ({ id, packageName, label, architecture, workshopUrl }))
+const library = JSON.stringify({ apps: catalog.apps.map(({ id, name, statusUrl, variants }) => ({
+  id, name, statusUrl,
+  variants: variants.map(({ id, packageName, label, architecture }) =>
+    ({ id, packageName, label, architecture }))
 })) });
 
 function mergeReady(seed, records) {
@@ -74,3 +74,4 @@ async function handler(req, res) {
 
 module.exports = handler;
 module.exports.mergeReady = mergeReady;
+module.exports.library = library;

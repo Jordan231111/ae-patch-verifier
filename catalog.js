@@ -2,7 +2,7 @@
   "use strict";
 
   if (typeof document === "undefined" && typeof module !== "undefined") {
-    module.exports = { workshopRelease };
+    module.exports = { workshopRelease, liveInterval };
     return;
   }
 
@@ -18,7 +18,7 @@
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   const tiles = {
     allrelic: ["AR", 1], anothereden: ["AE", 2], epicconquest: ["EC", 3],
-    onceworld: ["OW", 4], relevel: ["RL", 5], rustaxion: ["RA", 6], daphne: ["WD", 0]
+    grandsummoners: ["GS", 7], onceworld: ["OW", 4], relevel: ["RL", 5], rustaxion: ["RA", 6], daphne: ["WD", 0]
   };
   const pendingStates = new Set(["preparing", "queued", "pending", "running", "in_progress", "building"]);
   const maxBuildWait = 12 * 60 * 1000;
@@ -283,8 +283,9 @@
     const job = entry.jobs.get(variant.id);
     const release = live ? null : workshopRelease(receipts.get(variant.id) || variant, entry.stores.get(variant.packageName), job);
     const currentVersion = live ? (live.loading && !data?.versionName ? "Checking…" : versionLabel(data?.versionName)) : release.label;
-    const url = data?.status === "ready" && linkUrl(data.downloadUrl, true);
+    const url = data?.status === "ready" && liveDownloadUrl(data.downloadUrl);
     const edition = variant.label || variant.id;
+    if (fields.edition) fields.edition.textContent = edition;
     fields.version.textContent = currentVersion;
     fields.mobile.textContent = currentVersion;
     if (!entry.details.hidden) {
@@ -296,9 +297,6 @@
       addDetail(fields.detailsInfo, "Module version", bundle?.moduleVersion);
       const updated = Date.parse(bundle?.preparedAt || bundle?.updatedAt);
       if (Number.isFinite(updated)) addDetail(fields.detailsInfo, "Bundle prepared", dateFormat.format(updated));
-      const workshop = linkUrl(variant.workshopUrl || app.workshopUrl, true);
-      fields.builder.hidden = !workshop;
-      if (workshop) fields.builder.href = workshop;
     }
 
     const accessibleName = "Download " + app.name + ", " + currentVersion + (app.variants.length > 1 ? ", " + edition : "");
@@ -313,9 +311,17 @@
     fields.availability.textContent = live.loading || url ? "" : statusLabels[data?.status] || "Download unavailable";
     fields.availability.hidden = !fields.availability.textContent;
     let control;
-    if (url) {
+    if (url && fields.actions.firstElementChild?.href === url && !live.downloading) return;
+    if (live.downloading) {
+      control = element("span", "status-text", "Starting…");
+    } else if (url) {
       control = action("a", "Download", "download", "download");
       control.href = url;
+      control.addEventListener("click", event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        void downloadLive(entry, url);
+      });
       control.setAttribute("aria-label", accessibleName);
     } else if (live?.loading) {
       control = element("span", "status-text", "Checking…");
@@ -391,7 +397,7 @@
         job.phase = "preparing";
         render();
         const elapsed = Date.now() - startedAt;
-        const interval = elapsed < 12000 || elapsed > 60000 ? 4000 : 2000;
+        const interval = elapsed < 12000 ? 4000 : elapsed < 60000 ? 1250 : elapsed < 120000 ? 2500 : 5000;
         const delay = Math.min(interval + transientFailures * 1500, deadline - Date.now());
         if (delay <= 0) throw new DOMException("Build timed out", "TimeoutError");
         await new Promise(resolve => setTimeout(resolve, delay));
@@ -416,23 +422,66 @@
     }
   }
 
-  async function checkLive(entry, restoreFocus = false) {
-    if (entry.live.loading) return;
-    entry.live.loading = true;
-    entry.live.data = null;
+  function liveDownloadUrl(value) {
+    const href = linkUrl(value, true);
+    if (!href) return null;
+    const url = new URL(href);
+    return url.pathname === "/api/relevel/download" && /^[a-f0-9]{64}$/.test(url.searchParams.get("id")) ? href : null;
+  }
+
+  async function downloadLive(entry, href) {
+    const { live } = entry;
+    if (live.downloading) return;
+    live.downloading = true;
     updateRelease(entry);
     try {
-      const url = linkUrl(entry.app.statusUrl, true);
-      if (url) entry.live.data = await json(url, 8000);
-    } catch {
-      // The card remains usable for checking the release again.
+      const url = new URL(href);
+      url.searchParams.set("format", "json");
+      const result = await json(url, 15000, { cache: "no-store", redirect: "error" });
+      const target = new URL(result.url);
+      if (target.origin !== "https://release-assets.githubusercontent.com" || target.username || target.password) {
+        throw new Error("Unexpected release host");
+      }
+      window.location.assign(target.href);
+    } catch (error) {
+      live.data = null;
+      if (error.status === 409) {
+        live.downloading = false;
+        return checkLive(entry, true);
+      }
     } finally {
-      entry.live.loading = false;
+      live.downloading = false;
+      updateRelease(entry);
+    }
+  }
+
+  function liveInterval(data) {
+    return data?.status === "ready" ? 60000 : 15000;
+  }
+
+  async function checkLive(entry, restoreFocus = false) {
+    const { live } = entry;
+    if (live.loading || live.downloading) return;
+    clearTimeout(live.timer);
+    live.loading = true;
+    if (!live.data) updateRelease(entry);
+    try {
+      const url = linkUrl(entry.app.statusUrl, true);
+      if (url) live.data = await json(url, 8000, { cache: "no-store" });
+    } catch {
+      live.data = null;
+    } finally {
+      live.loading = false;
       updateRelease(entry);
       if (sort.value === "recent") sortList();
       if (restoreFocus && document.activeElement === document.body) {
         entry.fields.actions.querySelector("a, button")?.focus();
       }
+      const delay = liveInterval(live.data);
+      live.expires = Date.now() + delay;
+      live.timer = setTimeout(() => {
+        if (!document.hidden) void checkLive(entry);
+      }, delay);
     }
   }
 
@@ -484,7 +533,7 @@
     const words = app.name.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").match(/[\p{L}\p{N}]+/gu) || [];
     const initials = words.map(word => Array.from(word)[0]).join("").toUpperCase();
     const tile = element("span", "tile", personalTile?.[0] || initials.slice(0, 2) || app.name.slice(0, 2));
-    tile.dataset.tone = String(personalTile?.[1] || (app.id.codePointAt(0) % 6 + 1));
+    tile.dataset.tone = String(personalTile?.[1] ?? (app.id.codePointAt(0) % 6 + 1));
     tile.setAttribute("aria-hidden", "true");
     const identity = element("span", "identity-copy");
     const name = element("span", "app-name", app.name);
@@ -492,8 +541,7 @@
     const fields = {
       mobile: element("span", "mobile-spec summary-line"),
       version: element("span", "version"),
-      actions: element("div", "action-cell"), detailsInfo: element("div", "details-info"),
-      builder: element("a", "detail-link", "Open builder")
+      actions: element("div", "action-cell"), detailsInfo: element("div", "details-info")
     };
     identity.append(name, fields.mobile);
     if (app.statusUrl) {
@@ -518,6 +566,8 @@
       searchName: [app.name, app.id, initials, tile.textContent].map(normalized).join(" ")
     };
     if (app.variants.length > 1) {
+      fields.edition = element("span", "summary-line");
+      identity.insertBefore(fields.edition, fields.mobile);
       const label = element("label", "edition");
       const container = element("span", "edition-control");
       const select = element("select");
@@ -538,7 +588,7 @@
       label.append(element("span", "detail-label", "Edition"), container);
       details.append(label);
     }
-    details.append(fields.detailsInfo, fields.builder);
+    details.append(fields.detailsInfo);
     row.append(main);
     if (!entry.live) {
       fields.buildButton = action("button", "Download", "download", "download");
@@ -574,12 +624,8 @@
     list.setAttribute("aria-busy", "true");
     notice("Loading app library…");
     try {
-      let apps;
-      try {
-        apps = validatedApps(await json("/api/catalog?view=library", 3500));
-      } catch {
-        apps = validatedApps(await json("/catalog.json", 6000));
-      }
+      const embedded = byId("editions");
+      const apps = validatedApps(embedded ? JSON.parse(embedded.textContent) : await json("/api/catalog?view=library", 6000));
       entries = apps.map(createEntry);
       list.replaceChildren();
       applySort();
@@ -598,7 +644,10 @@
 
   function refreshVisibleStores() {
     if (document.visibilityState === "visible") {
-      for (const entry of entries) if (!entry.live) void checkStore(entry);
+      for (const entry of entries) {
+        if (!entry.live) void checkStore(entry);
+        else if (entry.live.expires <= Date.now()) void checkLive(entry);
+      }
       if (sort.value === "recent" || entries.some(entry => !entry.live && !entry.details.hidden)) loadReceipts();
     }
   }

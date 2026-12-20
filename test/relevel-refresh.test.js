@@ -176,39 +176,3 @@ test('actual preparations, retry backoff and compatibility review keep their dis
     assert.equal(res.body.downloadUrl, undefined);
   }
 });
-
-test('the visible release panel continues polling after it becomes ready', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../workshop.html'), 'utf8');
-  const code = source.slice(source.indexOf('    async function refreshRelevel()'), source.indexOf('    async function downloadRelevel()'));
-  for (const status of ['ready', 'checking']) {
-    const timers = [];
-    const node = () => ({ classList: { contains: () => false } });
-    const context = { relevelRefreshSequence: 0, relevelRefreshTimer: null, relevelDownloading: false,
-      latestRelevel: null, relevelPanel: node(), relevelVersion: node(), relevelVersionMeta: node(),
-      relevelModule: node(), relevelModuleMeta: node(), relevelButton: node(), document: { hidden: false },
-      window: { clearTimeout() {}, setTimeout(_, delay) { timers.push(delay); } },
-      fetch: async () => ({ ok: true }), readJsonSafe: async () => ({ status, versionName: '1.1.6', sizeBytes: 100, moduleSha: 'a'.repeat(40) }),
-      setRelevelStatus() {}, Math, Error };
-    vm.runInNewContext(code, context);
-    await context.refreshRelevel();
-    assert.deepEqual(timers, [status === 'ready' ? 60000 : 15000]);
-  }
-});
-
-test('an expired download immediately resumes readiness checks', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../workshop.html'), 'utf8');
-  const code = source.slice(source.indexOf('    async function downloadRelevel()'), source.indexOf('    function setOnceworldStatus('));
-  let refreshed = 0;
-  const context = { latestRelevel: readyState().ready, relevelDownloading: false, relevelButton: {},
-    setRelevelStatus() {}, sameOriginApiUrl: () => '/api/relevel/download',
-    fetch: async () => ({ ok: false }), readJsonSafe: async () => ({ message: 'Expired release check' }),
-    refreshRelevel: async () => {
-      refreshed++;
-      assert.equal(context.latestRelevel, null);
-      assert.equal(context.relevelDownloading, false);
-    }, encodeURIComponent, Error, URL };
-  vm.runInNewContext(code, context);
-  await context.downloadRelevel();
-  assert.equal(refreshed, 1);
-  assert.equal(context.relevelButton.disabled, true);
-});

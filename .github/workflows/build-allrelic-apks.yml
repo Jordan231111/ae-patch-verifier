@@ -113,8 +113,8 @@ jobs:
           assert hashlib.file_digest((root / 'app-release.apk').open('rb'), 'sha256').hexdigest() == info['sha256']
           PY
           OUT="$GITHUB_WORKSPACE/AllRelic_${VERSION_NAME}_LSPatched_ARKit_ARM64_${MODULE_SHA:0:7}_${NONCE}.apks"
-          python3 scripts/allrelic/build_apks.py \
-            --source "$WORK/source" --module "$WORK/module/app-release.apk" \
+          python3 scripts/catalog/build_apks.py \
+            --source "$WORK/source" --source-kind "$SOURCE_KIND" --module "$WORK/module/app-release.apk" \
             --patcher "$WORK/tools/lspatch.jar" --output "$OUT" \
             --sdk "$SDK_ROOT/build-tools/35.0.0" --module-sha "$MODULE_SHA" \
             --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \

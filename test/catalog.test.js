@@ -63,10 +63,10 @@ test("the library index lists every selectable edition without reading or sendin
   for (const [index, app] of apps.entries()) {
     const seed = catalog.apps[index];
     assert.equal(app.statusUrl, seed.statusUrl);
-    assert.equal(app.workshopUrl, seed.workshopUrl);
+    assert.equal(Object.hasOwn(app, "workshopUrl"), false);
     assert.deepEqual(app.variants.map(v => v.id), seed.variants.map(v => v.id));
     for (const [i, variant] of app.variants.entries()) {
-      for (const key of ["packageName", "architecture", "label", "workshopUrl"]) {
+      for (const key of ["packageName", "architecture", "label"]) {
         assert.equal(variant[key], seed.variants[i][key]);
       }
       for (const key of ["version", "versionCode", "downloadUrl", "sizeBytes", "sha256", "updatedAt"]) {
@@ -137,7 +137,7 @@ test("the catalog contains supported editions and only offers identified signed 
       ids.add(variant.id);
       assert.match(variant.version, /^\d/);
       assert.ok(variant.versionCode > 0);
-      assert.ok(variant.sizeBytes > 0);
+      if (variant.downloadUrl || variant.sizeBytes != null) assert.ok(variant.sizeBytes > 0);
       if (app.statusUrl) {
         assert.equal(app.statusUrl, "/api/relevel/status");
       } else if (variant.downloadUrl) {

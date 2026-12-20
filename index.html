@@ -6,11 +6,11 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#151c28">
   <style>:root { color-scheme: dark; background: #10151d; color: #f0f3f9; }</style>
-  <meta name="description" content="Find app versions and download Android app bundles from LSPatch Workshop.">
+  <meta name="description" content="Download signed, non-root Android bundles for ARM64 devices from LSPatch Workshop.">
   <link rel="canonical" href="https://verify-ae-modmenu.vercel.app/">
   <title>App library · LSPatch Workshop</title>
   <link rel="stylesheet" href="/catalog.css">
-  <script src="/catalog.js" defer></script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2391a5ff' d='M16 2 30 10 16 18 2 10zM2 17l3-2 11 6 11-6 3 2-14 8zM2 23l3-2 11 6 11-6 3 2-14 8z'/%3E%3C/svg%3E">
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -21,12 +21,10 @@
       </symbol>
       <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
       <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12m-4.6-4.5L12 15l4.6-4.5M4 15v5h16v-5"/></symbol>
-      <symbol id="icon-verify" viewBox="0 0 24 24"><path d="m12 2.7 7.5 3v5.7c0 4.6-2.9 7.5-7.5 10-4.6-2.5-7.5-5.4-7.5-10V5.7z"/><path d="m8.6 11.8 2.3 2.4 4.7-4.9"/></symbol>
       <symbol id="icon-guide" viewBox="0 0 24 24"><path d="M3 4.5h5c1.8 0 3 .6 4 1.6 1-1 2.2-1.6 4-1.6h5v14h-5c-1.8 0-3 .6-4 1.6-1-1-2.2-1.6-4-1.6H3zM12 6.5v13"/></symbol>
       <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
       <symbol id="icon-sort" viewBox="0 0 24 24"><path d="M3.5 6h16M3.5 12h12M3.5 18h7"/></symbol>
       <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m6.5 9 5.5 5.5L17.5 9"/></symbol>
-      <symbol id="icon-build" viewBox="0 0 24 24"><path d="M14.5 7.2a4.8 4.8 0 0 0-6 6l-5.1 5.2a1.9 1.9 0 0 0 2.7 2.6l5.2-5.2a4.8 4.8 0 0 0 6-6l-3.2 3.1-2.6-2.6z"/></symbol>
       <symbol id="icon-retry" viewBox="0 0 24 24"><path d="M3.5 5v5h5M4 10a8.2 8.2 0 1 1 .7 6.6"/></symbol>
     </defs>
   </svg>
@@ -37,17 +35,15 @@
         <svg aria-hidden="true"><use href="#icon-brand"/></svg>
         <span>LSPatch <b>Workshop</b></span>
       </a>
-      <a class="verifier" href="/workshop?app=anothereden#verifierPanel">
-        <svg class="icon" aria-hidden="true"><use href="#icon-verify"/></svg> APK verifier
-      </a>
+      <button class="guide-link" id="open-guide" type="button">
+        <svg class="icon" aria-hidden="true"><use href="#icon-guide"/></svg> Install guide
+      </button>
     </div>
   </header>
   <main class="wrap" id="library">
     <div class="page-heading">
       <h1>App library</h1>
-      <button class="guide-link" id="open-guide" type="button">
-        <svg class="icon" aria-hidden="true"><use href="#icon-guide"/></svg> Install guide
-      </button>
+      <span class="platform">Android · ARM64 · Non-root</span>
     </div>
     <form class="toolbar" id="catalog-search" role="search" aria-label="Search and sort apps">
       <div class="search-box">
@@ -75,8 +71,8 @@
       <span>App</span><span>App version</span><span></span>
     </div>
     <ul id="app-list" aria-label="Apps" aria-busy="true"></ul>
-    <div class="message" id="catalog-message" role="status">Loading app library…</div>
-    <noscript><p>Enable JavaScript to search the library or <a href="/workshop">open the workshop</a>.</p></noscript>
+    <div class="message" id="catalog-message" role="status" hidden></div>
+    <noscript><p>Enable JavaScript to check versions and download bundles.</p></noscript>
   </main>
   <dialog id="install-guide" aria-labelledby="guide-title">
     <div class="dialog-inner">
@@ -87,11 +83,12 @@
         </button></form>
       </div>
       <ol>
-        <li>Choose the edition for your device and tap <strong>Download</strong>. If the bundle needs preparation, keep the page open until the <strong>.apks</strong> download starts.</li>
+        <li>Tap the app name for release details and edition options. Choose your edition and tap <strong>Download</strong>. If the bundle needs preparation, keep the page open until the <strong>.apks</strong> download starts.</li>
         <li>On your Android device, open the file with a split APK installer that supports <strong>.apks</strong> bundles.</li>
-        <li>Follow Android’s prompts to install the complete bundle.</li>
+        <li>Install all splits together. If Android reports a signature conflict, back up your progress before removing an existing install.</li>
       </ol>
     </div>
   </dialog>
+  <script src="/catalog.js"></script>
 </body>
 </html>

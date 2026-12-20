@@ -76,7 +76,52 @@ def verified_originals(package, target, root, source_signer, locale):
     return apks
 
 
+def signer_env():
+    signing = {**child_env(), **{name: os.environ[name] for name in (
+        "TEMPLATE_KS_PATH", "TEMPLATE_KS_PASS", "TEMPLATE_KEY_ALIAS", "TEMPLATE_KEY_PASS", "TEMPLATE_CERT_SHA256")}}
+    if signing["TEMPLATE_CERT_SHA256"] != INPUTS["sharedSigning"]["certificateSha256"]:
+        raise ValueError("Configured signer differs from the selected shared identity")
+    return signing
+
+
+def build_grand_summoners(target, variant, root, output):
+    spec = INPUTS["grandsummoners"]
+    patcher = INPUTS["anotherEdenPatcher"]
+    recipe = "/".join((patcher["sha256"], INPUTS["sharedSigning"]["certificateSha256"]))
+    if target["module"] != spec["moduleSha256"] or target.get("recipe") != recipe:
+        raise ValueError("The requested module or signing recipe changed")
+    module = root / "app-release.apk"
+    started = time.monotonic()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        original = pool.submit(download_original, variant["packageName"], target, root, "ja-JP")
+        private_file(["release", "download", spec["moduleTag"], "-R", spec["repository"],
+                      "-p", spec["moduleAsset"], "-O", "-"],
+                     {**child_env(), "GH_TOKEN": os.environ["MODULE_READ_TOKEN"]}, module, spec["moduleSha256"])
+        source = original.result()
+    manifest = json.loads((source / "manifest.json").read_bytes())
+    if target["version"] not in ("unknown", manifest["version_name"]) or (
+            target["code"] and int(target["code"]) != int(manifest["version_code"])):
+        raise ValueError("The source release changed during delivery")
+    kind = "google-play" if "SOURCE_KIND=google-play" in (source / "source.env").read_text().splitlines() else "apkpure"
+    prepared = time.monotonic()
+    print(f"Original app and signed prebuilt ready in {prepared - started:.2f}s.", flush=True)
+    signing = signer_env()
+    sha = spec["moduleTag"].removeprefix("module-")
+    subprocess.run([sys.executable, ROOT / "scripts/catalog/build_apks.py", "--app", "grandsummoners",
+                    "--source", source, "--source-kind", kind, "--module", module, "--module-sha", sha,
+                    "--patcher", ROOT / patcher["file"], "--output", output,
+                    "--sdk", Path(os.environ["ANDROID_HOME"]) / "build-tools/37.0.0",
+                    "--version-code", str(manifest["version_code"]), "--version-name", manifest["version_name"],
+                    "--source-cert", spec["sourceSigner"], "--module-cert", signing["TEMPLATE_CERT_SHA256"]],
+                   check=True, env=signing, timeout=480)
+    print(f"Signed bundle produced in {time.monotonic() - prepared:.2f}s.", flush=True)
+    return {"moduleDigest": spec["moduleSha256"], "moduleSha": sha, "moduleVersion": spec["moduleVersion"],
+            "recipe": recipe, "loaderBuild": patcher["build"]}
+
+
 def build_private(target, variant, root, output):
+    if target["app"] == "grandsummoners":
+        return build_grand_summoners(target, variant, root, output)
     started = time.monotonic()
     spec = INPUTS[target["app"]]
     tracks_module = bool(spec.get("moduleRef"))
@@ -133,10 +178,7 @@ def build_private(target, variant, root, output):
             companion_args = companion.result()
     prepared = time.monotonic()
     print(f"Original app and checked private inputs ready in {prepared - started:.2f}s.", flush=True)
-    signing = {**child_env(), **{name: os.environ[name] for name in (
-        "TEMPLATE_KS_PATH", "TEMPLATE_KS_PASS", "TEMPLATE_KEY_ALIAS", "TEMPLATE_KEY_PASS", "TEMPLATE_CERT_SHA256")}}
-    if signing["TEMPLATE_CERT_SHA256"] != INPUTS["sharedSigning"]["certificateSha256"]:
-        raise ValueError("Configured signer differs from the selected shared identity")
+    signing = signer_env()
     # This is the existing pinned private packager. Only its final APK set may be published.
     archive_args = ["--fast-archive"] if packager["fastArchive"] else []
     packager_receipt = root / "packager-receipt.json"

@@ -19,7 +19,6 @@ const sourceFetcher = read("scripts/fetch-onceworld-source.sh");
 requireText(read(".github/play-client/requirements.txt"), "gplaydl==4.2.1 --hash=sha256:", "Keep the registered Play client pinned");
 const playDownloader = read("scripts/download-play-apks.py");
 const workflow = read(".github/workflows/build-onceworld-apks.yml");
-const frontend = read("workshop.html");
 
 requireText(config, '"app-lsposed-release.apk"', "OnceWorld must request the modern prebuilt module");
 forbidText(config, "app-lspatch-release.apk", "classic OnceWorld module asset returned");
@@ -74,6 +73,6 @@ for (const needle of [
 forbidText(workflow, "./gradlew", "user-request workflow must not compile the Android module");
 forbidText(workflow, "app-lspatch-release.apk", "workflow still names the classic module artifact");
 forbidText(workflow, "minApiVersion=93", "workflow still accepts API 93");
-requireText(frontend, "Google Play is tried first", "OnceWorld UI must describe the source order");
+
 
 console.log("PASS: OnceWorld fetches Play, the prebuilt module, and pinned LSPatch in parallel with a guarded APKPure fallback.");

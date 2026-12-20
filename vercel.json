@@ -36,25 +36,7 @@
       ]
     },
     {
-      "source": "/jszip.min.js",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
-        }
-      ]
-    },
-    {
       "source": "/index.html",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
-        }
-      ]
-    },
-    {
-      "source": "/native/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -63,8 +45,8 @@
       ]
     }
   ],
-  "buildCommand": "bash scripts/build-web-engine.sh",
-  "outputDirectory": ".",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
   "rewrites": [
     {
       "source": "/api/catalog/version",
@@ -81,10 +63,6 @@
     {
       "source": "/api/catalog/status",
       "destination": "/api/workshop?game=catalog&action=status"
-    },
-    {
-      "source": "/workshop",
-      "destination": "/workshop.html"
     },
     {
       "source": "/api/catalog",
@@ -153,6 +131,26 @@
       ],
       "destination": "https://verify-ae-modmenu.vercel.app/:path*",
       "permanent": false
+    },
+    {
+      "source": "/workshop",
+      "destination": "/#library",
+      "permanent": true
+    },
+    {
+      "source": "/workshop.html",
+      "destination": "/#library",
+      "permanent": true
+    },
+    {
+      "source": "/AEPatchVerifier.html",
+      "destination": "/#library",
+      "permanent": true
+    },
+    {
+      "source": "/AEPatchVerifier",
+      "destination": "/#library",
+      "permanent": true
     }
   ]
 }

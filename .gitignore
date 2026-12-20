@@ -9,11 +9,7 @@ node_modules/
 !.env.example
 builder/signing/
 
-# Compiled browser assets, produced during deployment.
-native/engine.js
-native/engine.wasm
-native/build.json
-.native-staging-*/
+dist/
 __pycache__/
 *.pyc
 

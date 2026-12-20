@@ -10,7 +10,6 @@ const requireText = (text, needle, message) => {
 const route = read("api/lspatch/build.js");
 const workflow = read(".github/workflows/build-lspatched-apks.yml");
 const downloader = read("scripts/download-play-apks.py");
-const frontend = read("workshop.html");
 
 for (const needle of [
   'packageName: "games.wfs.anothereden"',
@@ -53,6 +52,4 @@ for (const needle of [
   requireText(downloader, needle, `Google Play downloader contract missing: ${needle}`);
 }
 
-requireText(frontend, "Direct from Google Play", "Global Another Eden UI must identify Google Play as its source");
-requireText(frontend, "Direct from Japanese Google Play", "Japan must identify its regional Play source");
 console.log("PASS: Another Eden uses regional Play delivery with a guarded APKPure fallback.");

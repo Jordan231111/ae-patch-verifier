@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("allrelic_builder", Path(__file__).resolve().parents[1] / "scripts/allrelic/build_apks.py")
+spec = importlib.util.spec_from_file_location("allrelic_builder", Path(__file__).resolve().parents[1] / "scripts/catalog/build_apks.py")
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
 

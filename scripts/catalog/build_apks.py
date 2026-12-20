@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Build AllRelic's complete ARM64 split set with a verified API-102 prebuilt."""
+"""Package the ARM64 split set for a supported host with its signed prebuilt."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -14,8 +15,12 @@ import subprocess
 import tempfile
 import zipfile
 
-PACKAGE = "com.AllRelic"
-MODULE = "com.arkit.core"
+# Each host has its own module and native engine. Never take these values from a dispatch.
+HOSTS = {
+    "allrelic": ("com.AllRelic", "com.arkit.core", "libil2cpp.so"),
+    "grandsummoners": ("jp.goodsmile.grandsummoners_android", "com.jordan.grandsummoners", "libcocos2dcpp.so"),
+}
+PACKAGE, MODULE, _ = HOSTS["allrelic"]
 PATCHER_SHA256 = "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165"
 
 
@@ -53,10 +58,11 @@ def badging(aapt, apk):
     return values
 
 
-def source_splits(manifest, source, version_code, version_name):
-    require(manifest.get("package_name") == PACKAGE, "Wrong XAPK package")
+def source_splits(manifest, source, version_code, version_name, package=PACKAGE):
+    require(manifest.get("package_name") == package, "Wrong XAPK package")
     require(str(manifest.get("version_code")) == str(version_code), "Wrong XAPK versionCode")
     require(manifest.get("version_name") == version_name, "Wrong XAPK version name")
+    require(not manifest.get("expansions") and not any(source.rglob("*.obb")), "External assets are unsupported")
     splits = manifest.get("split_apks")
     require(isinstance(splits, list) and len(splits) > 1, "Missing split set")
     ids, files = set(), set()
@@ -67,6 +73,7 @@ def source_splits(manifest, source, version_code, version_name):
         require(isinstance(split_id, str) and split_id and split_id not in ids and name not in files,
                 "Missing or duplicate split identity")
         require((source / name).is_file(), f"Missing split: {name}")
+        require(split_id == "base" or name != "base.apk", "Split would overwrite the base")
         ids.add(split_id)
         files.add(name)
     require("base" in ids and "config.arm64_v8a" in ids, "Missing base or ARM64 split")
@@ -75,7 +82,7 @@ def source_splits(manifest, source, version_code, version_name):
     return splits
 
 
-def verify_module(apk):
+def verify_allrelic_module(apk):
     with zipfile.ZipFile(apk) as archive:
         entries = archive.namelist()
         require(len(entries) == len(set(entries)), "Duplicate module ZIP entries")
@@ -94,7 +101,7 @@ def verify_module(apk):
                 require(b"de/robv/android/xposed" not in archive.read(entry), "Classic Xposed API in module")
 
 
-def verify_embedded(base, source_base, module):
+def verify_embedded(base, source_base, module, module_id):
     with zipfile.ZipFile(base) as archive:
         require(archive.testzip() is None, "Corrupt patched base")
         config = json.loads(archive.read("assets/lspatch/config.json"))
@@ -104,7 +111,7 @@ def verify_embedded(base, source_base, module):
         require(lsp.get("API_CODE") == 102 and lsp.get("VERSION_CODE") == 487
                 and lsp.get("VERSION_NAME") == "1.2", "Wrong LSPatch runtime")
         modules = [name for name in archive.namelist() if name.startswith("assets/lspatch/modules/")]
-        require(modules == [f"assets/lspatch/modules/{MODULE}.apk"], "Wrong embedded module set")
+        require(modules == [f"assets/lspatch/modules/{module_id}.apk"], "Wrong embedded module set")
         for entry, path in [(modules[0], module), ("assets/lspatch/origin.apk", source_base)]:
             with archive.open(entry) as stream:
                 require(hashlib.file_digest(stream, "sha256").hexdigest() == sha256(path),
@@ -112,6 +119,7 @@ def verify_embedded(base, source_base, module):
 
 
 def build(args):
+    package_name, module_id, library = HOSTS[args.app]
     signing = signing_environment()
     os.environ.update({name: value for name, value in signing.items() if name.startswith("TEMPLATE_")})
     host_certificate = signing["TEMPLATE_CERT_SHA256"]
@@ -124,43 +132,65 @@ def build(args):
     sdk = Path(args.sdk).resolve()
     apksigner, zipalign, aapt = [sdk / tool for tool in ["apksigner", "zipalign", "aapt2"]]
     manifest = json.loads((source / "manifest.json").read_text())
-    splits = source_splits(manifest, source, args.version_code, args.version_name)
+    splits = source_splits(manifest, source, args.version_code, args.version_name, package_name)
     base_name = next(split["file"] for split in splits if split["id"] == "base")
-    has_unity = False
-    for split in splits:
+
+    def verify_original(split):
         apk = source / split["file"]
         certificate(apksigner, apk, args.source_cert)
         package = badging(aapt, apk)
-        require(package.get("name") == PACKAGE and package.get("versionCode") == args.version_code,
+        require(package.get("name") == package_name and package.get("versionCode") == args.version_code,
                 "Split Android package/version does not match XAPK manifest")
         if split["id"] == "base":
             require(not package.get("split") and package.get("versionName") == args.version_name, "Wrong base identity")
         else:
             require(package.get("split") == split["id"], "Wrong Android split identity")
         with zipfile.ZipFile(apk) as archive:
+            names = archive.namelist()
+            require(len(names) == len(set(names)) and "assets/lspatch/config.json" not in names,
+                    "Expected an unmodified publisher APK")
             require(archive.testzip() is None, "Corrupt source APK")
             native = [name for name in archive.namelist() if name.startswith("lib/") and name.endswith(".so")]
             require(all(name.startswith("lib/arm64-v8a/") for name in native), "Unexpected native source ABI")
-            has_unity |= "lib/arm64-v8a/libil2cpp.so" in native
-    require(has_unity, "AllRelic Unity ARM64 library is missing")
-    certificate(apksigner, module, args.module_cert)
-    require(badging(aapt, module).get("name") == MODULE, "Wrong Android module package")
-    verify_module(module)
+            return f"lib/arm64-v8a/{library}" in native
+
+    def verify_prebuilt():
+        certificate(apksigner, module, args.module_cert)
+        identity = badging(aapt, module)
+        require(identity.get("name") == module_id, "Wrong Android module package")
+        if args.app == "allrelic":
+            verify_allrelic_module(module)
+        else:
+            # The private release is pinned to the reviewed, signed dual-ABI build.
+            pin = json.loads(Path(__file__).with_name("inputs.json").read_bytes())[args.app]
+            require(identity.get("versionName") == pin["moduleVersion"] and
+                    pin["moduleTag"] == f"module-{args.module_sha}" and sha256(module) == pin["moduleSha256"],
+                    "Private module release differs from its catalog pin")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        prebuilt = pool.submit(verify_prebuilt)
+        engines = list(pool.map(verify_original, splits))
+        require(any(engines), "Required ARM64 engine is missing")
+        prebuilt.result()
+
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="allrelic-package-", dir=output.parent) as temp:
+    with tempfile.TemporaryDirectory(prefix="catalog-package-", dir=output.parent) as temp:
         work = Path(temp)
         key = Path(signing["TEMPLATE_KS_PATH"])
-        run("java", "-cp", patcher, Path(__file__).resolve().parents[1] / "RunLspatch.java", patcher, key,
-            source / base_name, "-m", module, "-o", work / "patched", "-l", "2", "-f")
-        candidates = list((work / "patched").glob("*-lspatched.apk"))
-        require(len(candidates) == 1, "Patcher did not produce exactly one base APK")
         bundle = work / "bundle"
         bundle.mkdir()
         normalized = {**manifest, "split_apks": [], "split_configs": []}
         normalized.pop("icon", None)
-        for split in splits:
+
+        def sign_split(split):
             name = "base.apk" if split["id"] == "base" else split["file"]
-            original = candidates[0] if split["id"] == "base" else source / split["file"]
+            original = source / split["file"]
+            if split["id"] == "base":
+                run("java", "-cp", patcher, Path(__file__).resolve().parents[1] / "RunLspatch.java", patcher, key,
+                    source / base_name, "-m", module, "-o", work / "patched", "-l", "2", "-f")
+                candidates = list((work / "patched").glob("*-lspatched.apk"))
+                require(len(candidates) == 1, "Patcher did not produce exactly one base APK")
+                original = candidates[0]
             aligned = work / (name + ".aligned")
             run(zipalign, "-f", "-P", "16", "4", original, aligned)
             run(apksigner, "sign", "--v4-signing-enabled", "false", "--alignment-preserved", "true",
@@ -168,7 +198,8 @@ def build(args):
                 "--out", bundle / name, aligned)
             certificate(apksigner, bundle / name, host_certificate)
             identity = badging(aapt, bundle / name)
-            require(identity.get("name") == PACKAGE and identity.get("versionCode") == args.version_code,
+            require(identity.get("name") == package_name and identity.get("versionCode") == args.version_code
+                    and identity.get("split", "base") == split["id"],
                     "Patched Android package identity changed")
             # The pinned multi-ABI loader can leave unused architectures unaligned; ARM64
             # and all other package entries must pass the Android alignment check.
@@ -178,13 +209,21 @@ def build(args):
             require(all(re.search(r"assets/lspatch/so/(armeabi-v7a|x86|x86_64)/liblspatch\.so \(BAD - ", line)
                         for line in bad), "Patched APK alignment failed")
             require(alignment.returncode == 0 or (alignment.returncode == 1 and bad), "zipalign verification failed")
+            return name
+
+        # Start the slower base first. Independent splits can finish while the base is packaged.
+        ordered = sorted(splits, key=lambda split: split["id"] != "base")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            names = list(pool.map(sign_split, ordered))
+        for split, name in zip(ordered, names):
             normalized["split_apks"].append({"file": name, "id": split["id"]})
             if split["id"] != "base":
                 normalized["split_configs"].append(split["id"])
-        verify_embedded(bundle / "base.apk", source / base_name, module)
+        verify_embedded(bundle / "base.apk", source / base_name, module, module_id)
         normalized["total_size"] = sum(p.stat().st_size for p in bundle.glob("*.apk"))
         (bundle / "manifest.json").write_text(json.dumps(normalized, ensure_ascii=False) + "\n")
-        info = {"schema": 1, "packageName": PACKAGE, "architecture": "arm64-v8a", "source": "apkpure",
+        info = {"schema": 1, "packageName": package_name, "architecture": "arm64-v8a",
+                "source": args.source_kind,
                 "versionCode": args.version_code, "versionName": args.version_name,
                 "moduleSha": args.module_sha, "moduleSha256": sha256(module), "moduleCertSha256": args.module_cert,
                 "sourceCertSha256": args.source_cert, "hostCertSha256": host_certificate,
@@ -203,6 +242,8 @@ def build(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", choices=HOSTS, default="allrelic")
+    parser.add_argument("--source-kind", choices=["google-play", "apkpure"], required=True)
     for name in ["source", "module", "patcher", "output", "sdk", "module-sha", "version-code", "version-name",
                  "source-cert", "module-cert"]:
         parser.add_argument("--" + name, required=True)
