@@ -1,13 +1,13 @@
 {
   "allrelic-arm64-release": {
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-allrelic-arm64-release-c402c21aae023f7953a2/allrelic-arm64-release-1.3.1.apks",
-    "moduleSha": "4f5aa525e91ac4c3902375fde9e9087eed1b186b",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-allrelic-arm64-release-6307684ed4c4497bdc16/allrelic-arm64-release-1.3.1.apks",
+    "moduleSha": "317ecba3a14a31cd0da150273f22a70c995130c7",
     "recipe": "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "requestKey": "17d2ffd54eaf25dead1d7083c75a0e0ceceab9fb6f9ed4d9f2f3caf6edabe611",
-    "sha256": "c402c21aae023f7953a269e2ec57d9c234014036d6e0f42247916fee34391b38",
+    "requestKey": "7b3b5d76c1ac0c90a0256763a4cc445d8d231d412fc51a45bde61cfc6b12dcef",
+    "sha256": "6307684ed4c4497bdc16a9062c03885cd537a67740aa4d9287818474be712802",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
     "sizeBytes": 354006747,
-    "updatedAt": "2026-12-20T16:06:01Z",
+    "updatedAt": "2026-12-20T16:29:15Z",
     "version": "1.3.1",
     "versionCode": 163
   },
