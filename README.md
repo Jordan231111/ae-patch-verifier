@@ -52,7 +52,7 @@ GitHub Actions also uses:
 
 Vercel needs the repository/workflow/API-token settings read by `api/_shared/github.js`. It never receives APK signing material or Play credentials. `api/workshop.js` routes catalog, OnceWorld and AllRelic handlers through the existing eight deployment functions.
 
-Play delivery uses the hash-locked public wheels in `.github/play-client`. The checked-out patcher and archive tools avoid repeated dependency resolution. Private producer tools are pinned by source commit and file hash, downloaded without signing credentials, then invoked with only the signing environment.
+Play delivery checks the lock file and the digest of each public wheel in `.github/play-client`, then imports the verified wheels directly. The shared catalog runner checks the signing certificate while the store and prebuilt files download. Only the packaging process receives the verified signing configuration. The checked-out patcher and archive tools avoid repeated dependency resolution. Private producer tools are pinned by source commit and file hash, downloaded without signing credentials, then invoked with only the signing environment.
 
 ## ReLevel
 

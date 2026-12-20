@@ -167,7 +167,16 @@
           "version": "4.5.0",
           "versionCode": 1433,
           "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-          "moduleVersion": "0.5.0"
+          "moduleVersion": "0.5.0",
+          "sizeBytes": 160766233,
+          "sha256": "ada76ef8a13b85b2c94063d30030dfa8ba5f9069709648ccace9ce821ff8eae7",
+          "updatedAt": "2026-12-20T22:13:52Z",
+          "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-grandsummoners-arm64-release-ada76ef8a13b85b2c940/grandsummoners-arm64-release-4.5.0.apks",
+          "moduleSha": "17b06e5d0d1f735b4b742002da8bfeb154ae2f73",
+          "moduleDigest": "c9a4babc007fa52c942436a0f0e227dc9b2427c4328b9e4a510826d06938a4a1",
+          "requestKey": "c03286069bf95faf605f42e1506dd298a9456bad33b2442a75b74013b8ef2946",
+          "recipe": "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
+          "loaderBuild": 487
         }
       ]
     },

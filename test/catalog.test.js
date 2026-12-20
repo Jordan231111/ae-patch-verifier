@@ -137,7 +137,7 @@ test("the catalog contains supported editions and only offers identified signed 
       ids.add(variant.id);
       assert.match(variant.version, /^\d/);
       assert.ok(variant.versionCode > 0);
-      if (variant.downloadUrl || variant.sizeBytes != null) assert.ok(variant.sizeBytes > 0);
+      assert.ok(variant.sizeBytes > 0);
       if (app.statusUrl) {
         assert.equal(app.statusUrl, "/api/relevel/status");
       } else if (variant.downloadUrl) {
