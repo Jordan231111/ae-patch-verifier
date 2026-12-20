@@ -3,6 +3,10 @@ run-name: AllRelic LSPatch ${{ inputs.versionName }} ${{ inputs.nonce }}
 on:
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: Check the complete build without uploading or publishing files
+        default: false
+        type: boolean
       catalog:
         description: Optional release receipt requested by the app catalog
         required: false
@@ -121,7 +125,7 @@ jobs:
             --source-cert "$SOURCE_CERT" --module-cert "$MODULE_CERT"
           echo "OUT=$OUT" >> "$GITHUB_ENV"
       - name: Publish a short-lived verified package
-        if: inputs.catalog == ''
+        if: inputs.catalog == '' && !inputs.verify_only
         env:
           GH_TOKEN: ${{ github.token }}
           NONCE: ${{ inputs.nonce }}
@@ -140,6 +144,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE: ${{ inputs.catalog }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
           MODULE_SHA: ${{ inputs.moduleSha }}
         run: python3 scripts/catalog/refresh.py existing
       - name: Deliver the verified catalog edition

@@ -49,14 +49,18 @@ def certificate(apk, minimum=None):
 
 
 def verify_bundle(path, package, expected_version=None, expected_cert=None, expected_code=None):
-    with tempfile.TemporaryDirectory() as temp, ZipFile(path) as archive:
+    with tempfile.TemporaryDirectory() as temp, ZipFile(path) as archive, ThreadPoolExecutor(max_workers=4) as workers:
         names = [item.filename for item in archive.infolist() if item.filename.endswith(".apk")]
         if (not names or len(set(names)) != len(names)
                 or any(not re.fullmatch(r"[a-zA-Z0-9._-]+\.apk", name) for name in names)):
             raise ValueError("Invalid APK set entries")
+        # Read the archive digest concurrently with extraction and Android identity checks.
+        fingerprint = workers.submit(digest, path)
         entries = {}
         for name in names:
-            apk = Path(archive.extract(name, temp))
+            apk = Path(temp) / name
+            with archive.open(name) as source, apk.open("xb") as dest:
+                shutil.copyfileobj(source, dest, 1024 * 1024)
             app, version, code, split, minimum = badging(apk)
             if app != package or code <= 0 or split in entries:
                 raise ValueError("APK identity or split set does not match the catalog entry")
@@ -71,12 +75,11 @@ def verify_bundle(path, package, expected_version=None, expected_cert=None, expe
             raise ValueError("Split does not match the signed base APK")
         if (expected_version and version != expected_version) or (expected_code and code != int(expected_code)):
             raise ValueError(f"Expected {expected_version} ({expected_code}), received {version} ({code})")
-        with ThreadPoolExecutor(max_workers=4) as workers:
-            signers = workers.map(certificate, [base, *(split[0] for split in splits)], repeat(minimum))
-            signer = next(signers)
-            if expected_cert and signer != expected_cert:
-                raise ValueError("Signing identity changed")
-            if any(cert != signer for cert in signers):
-                raise ValueError("Split does not match the signed base APK")
-    return dict(version=version, versionCode=code, signer=signer, sha256=digest(path),
+        signers = workers.map(certificate, [base, *(split[0] for split in splits)], repeat(minimum))
+        signer = next(signers)
+        if expected_cert and signer != expected_cert:
+            raise ValueError("Signing identity changed")
+        if any(cert != signer for cert in signers):
+            raise ValueError("Split does not match the signed base APK")
+    return dict(version=version, versionCode=code, signer=signer, sha256=fingerprint.result(),
                 sizeBytes=path.stat().st_size)

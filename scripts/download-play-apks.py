@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import hashlib
 import json
@@ -46,7 +47,9 @@ def download_with_aria(files, output: Path, fast_transfer=False) -> None:
     base = [
         "aria2c", "--dir", str(output),
         "--quiet=true", "--summary-interval=0",
-        "--max-concurrent-downloads=4", "--max-connection-per-server=16",
+        # Keep small language/density splits out of a second transfer wave.
+        "--max-concurrent-downloads=8" if fast_transfer and len(files) > 4 else "--max-concurrent-downloads=4",
+        "--max-connection-per-server=16",
         "--split=16", "--file-allocation=none",
         "--allow-overwrite=true", "--auto-file-renaming=false"
     ]
@@ -58,7 +61,7 @@ def download_with_aria(files, output: Path, fast_transfer=False) -> None:
             # Reconnect a slow CDN range instead of waiting on the last few MiB.
             result = subprocess.run([*base, "--input-file", str(input_file), "--min-split-size=1M",
                                      "--lowest-speed-limit=512K", "--auto-save-interval=1", "--max-tries=1",
-                                     "--connect-timeout=10", "--timeout=15", "--save-session", str(remaining)])
+                                     "--connect-timeout=5", "--timeout=6", "--save-session", str(remaining)])
             if result.returncode == 0:
                 fetch = None
             elif remaining.is_file() and remaining.stat().st_size:
@@ -73,7 +76,7 @@ def download_with_aria(files, output: Path, fast_transfer=False) -> None:
         input_file.unlink(missing_ok=True)
         remaining.unlink(missing_ok=True)
 
-    for item in files:
+    def verify_download(item):
         raw = item["raw"]
         final = item["final"]
         if item["gzipped"]:
@@ -88,6 +91,9 @@ def download_with_aria(files, output: Path, fast_transfer=False) -> None:
             actual = play_digest(final)
         if actual != item["sha256"].rstrip("="):
             raise Unavailable(f"Google Play hash mismatch for {final.name}")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(verify_download, files))
 
 
 def play_metadata(args, arch, email):
@@ -159,6 +165,8 @@ def download_play(args, arch, email, output):
     if expected_split not in {entry["id"] for entry in split_entries}:
         raise Unavailable(f"Google Play split set is missing {expected_split}")
 
+    if len({f["final"] for f in files}) != len(files):
+        raise Unavailable("Duplicate Play split filename")
     download_with_aria(files, output, args.fast_transfer)
     version = app.version_string
     if code != app.version_code:

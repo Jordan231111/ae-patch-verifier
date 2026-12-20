@@ -9,7 +9,13 @@ const { recipe } = require("../../api/_shared/recipes");
 
 const branch = "workshop-ready";
 const pending = new Map();
-const recentlyReady = new Map();
+const polling = new Map();
+
+// No completed result survives an upstream update. Only concurrent readers share work.
+function inFlight(requests, key, load) {
+  if (!requests.has(key)) requests.set(key, load().finally(() => requests.delete(key)));
+  return requests.get(key);
+}
 
 function entry(id) {
   for (const app of catalog.apps) {
@@ -57,7 +63,7 @@ async function version(req, res) {
     const { versionName, versionCode, source } = await resolveLatestPlayListing(packageName, listingLocale(app.variants.find(v => v.packageName === packageName)));
     if (!versionName) throw new Error("Missing store version");
     res.setHeader("cache-control", "public, max-age=60");
-    res.setHeader("vercel-cdn-cache-control", "public, s-maxage=300");
+    res.setHeader("vercel-cdn-cache-control", "public, s-maxage=60");
     res.statusCode = 200;
     return res.end(req.method === "HEAD" ? undefined : JSON.stringify({ packageName, versionName, versionCode, source }));
   } catch {
@@ -324,18 +330,10 @@ function handler(action) {
       }
       let result;
       if (action === "status") {
-        result = await poll(config(), app, variant, key);
-        if (result.status !== "failed" && !result.transferUrl) res.setHeader("vercel-cdn-cache-control",
-          result.status === "ready" ? "public, s-maxage=60" : "public, s-maxage=2");
-      }
-      else {
-        const cached = recentlyReady.get(variant.id);
-        if (cached?.expires > Date.now()) result = cached.result;
-        else {
-          if (!pending.has(variant.id)) pending.set(variant.id, start(config(), app, variant).finally(() => pending.delete(variant.id)));
-          result = await pending.get(variant.id);
-          if (result.status === "ready" && !result.transferUrl) recentlyReady.set(variant.id, { result, expires: Date.now() + 10000 });
-        }
+        result = await inFlight(polling, variant.id + "/" + key, () => poll(config(), app, variant, key));
+        if (result.status === "preparing") res.setHeader("vercel-cdn-cache-control", "public, s-maxage=1");
+      } else {
+        result = await inFlight(pending, variant.id, () => start(config(), app, variant));
       }
       if (result.status === "changed") return send(409, result);
       return send(result.status === "preparing" ? 202 : 200, result);

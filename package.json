@@ -6,7 +6,7 @@
     "serve": "vercel dev",
     "check": "npm run check:syntax && npm run check:sources && npm run check:contracts && npm test",
     "check:syntax": "node --check catalog.js && find api server scripts -name '*.js' -type f -print0 | xargs -0 -n1 node --check",
-    "check:sources": "bash -n scripts/fetch-onceworld-source.sh scripts/download-apkpure-xapk.sh && python3 -c \"compile(open('scripts/download-play-apks.py').read(), 'scripts/download-play-apks.py', 'exec')\" && bash -n scripts/relevel/*.sh && python3 -m py_compile scripts/relevel/releases.py scripts/catalog/*.py",
+    "check:sources": "for file in scripts/*.sh scripts/catalog/*.sh scripts/relevel/*.sh; do bash -n \"$file\" || exit 1; done && python3 -c \"compile(open('scripts/download-play-apks.py').read(), 'scripts/download-play-apks.py', 'exec')\" && python3 -m py_compile scripts/relevel/releases.py scripts/catalog/*.py",
     "check:contracts": "node scripts/check-modern-onceworld.js && node scripts/check-ae-google-play.js",
     "test": "node --test && python3 -m unittest discover -s test -p 'test_*.py' -v",
     "build": "node scripts/build-library.js"

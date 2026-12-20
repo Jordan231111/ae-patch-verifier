@@ -5,6 +5,10 @@ run-name: OnceWorld LSPatch ${{ inputs.expectedVersionName }} ${{ inputs.nonce }
 on:
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: Check the complete build without uploading or publishing files
+        default: false
+        type: boolean
       catalog:
         description: Optional release receipt requested by the app catalog
         required: false
@@ -51,7 +55,6 @@ concurrency:
 
 env:
   LSPATCH_VERSION: v1.2-487
-  LSPATCH_JAR_URL: https://github.com/JingMatrix/LSPatch/releases/download/v1.2/lspatch-v1.2-487-release.jar
   LSPATCH_JAR_SHA256: d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165
 
 jobs:
@@ -64,6 +67,7 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Set up Java
         uses: actions/setup-java@v6.0.0
@@ -114,14 +118,12 @@ jobs:
             --pattern "$MODULE_ASSET" \
             --dir "$WORK/module" &
           MODULE_PID=$!
-          curl -L --fail --silent --show-error \
-            --connect-timeout 20 --max-time 120 \
-            -o "$WORK/tools/lspatch.jar" "$LSPATCH_JAR_URL" &
-          PATCHER_PID=$!
+          # The checked-in artifact is verified against the same release digest below.
+          patcher=$(jq -er '.anotherEdenPatcher.file' scripts/catalog/inputs.json)
+          ln -s "$GITHUB_WORKSPACE/$patcher" "$WORK/tools/lspatch.jar"
 
           wait "$SOURCE_PID"
           wait "$MODULE_PID"
-          wait "$PATCHER_PID"
 
           MODULE_APK="$WORK/module/$MODULE_ASSET"
           test -s "$MODULE_APK"
@@ -222,6 +224,8 @@ jobs:
           ! unzip -Z1 "$MODULE_APK" | grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/'
           PATCH_KEY="$TEMPLATE_KS_PATH"
 
+          bash scripts/catalog/sign-splits.sh "$WORK/xapk" "$WORK/bundle" base.apk "${SPLIT_NAMES[@]}" &
+          SPLITS_PID=$!
           java -cp "$LSPATCH_JAR" scripts/RunLspatch.java "$LSPATCH_JAR" "$PATCH_KEY" "$BASE_APK" \
             -m "$MODULE_APK" \
             -o "$WORK/lspatch-out" \
@@ -253,18 +257,8 @@ jobs:
           mv "$SIGNED_BASE" "$WORK/bundle/base.apk"
           rm -f "$ALIGNED_BASE"
 
-          FINAL_ENTRIES=(base.apk)
-          for split_name in "${SPLIT_NAMES[@]}"; do
-            "$APKSIGNER" sign \
-              --v4-signing-enabled false \
-              --ks "$PATCH_KEY" \
-              --ks-pass env:TEMPLATE_KS_PASS \
-              --ks-key-alias "$TEMPLATE_KEY_ALIAS" \
-              --key-pass env:TEMPLATE_KEY_PASS \
-              --out "$WORK/bundle/$split_name" \
-              "$WORK/xapk/$split_name"
-            FINAL_ENTRIES+=("$split_name")
-          done
+          wait "$SPLITS_PID"
+          FINAL_ENTRIES=(base.apk "${SPLIT_NAMES[@]}")
 
           EXPECTED_HOST_CERT=$(printf '%s' "$EXPECTED_HOST_CERT" \
             | tr -d ':' | tr '[:upper:]' '[:lower:]')
@@ -310,7 +304,7 @@ jobs:
           echo "VERSION_LABEL=$VERSION_LABEL" >> "$GITHUB_ENV"
 
       - name: Publish short-lived download
-        if: inputs.catalog == ''
+        if: inputs.catalog == '' && !inputs.verify_only
         env:
           GH_TOKEN: ${{ github.token }}
           NONCE: ${{ inputs.nonce }}
@@ -327,6 +321,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE: ${{ inputs.catalog }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
           MODULE_SHA: ${{ inputs.moduleSha }}
         run: python3 scripts/catalog/refresh.py existing
       - name: Deliver the verified catalog edition

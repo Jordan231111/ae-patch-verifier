@@ -72,6 +72,7 @@ function githubRequest(cfg, { method, apiPath, body, accept, followRedirect = fa
       method,
       headers: {
         accept: accept || "application/vnd.github+json",
+        ...(!headersOnly && { "accept-encoding": "gzip" }),
         authorization: `Bearer ${cfg.githubToken}`,
         "user-agent": "AE Patch Builder",
         "x-github-api-version": "2022-11-28",
@@ -93,9 +94,13 @@ function githubRequest(cfg, { method, apiPath, body, accept, followRedirect = fa
         return;
       }
       let text = "";
-      response.setEncoding("utf8");
-      response.on("data", chunk => { text += chunk; });
-      response.on("end", () => resolve({ status, headers: response.headers, body: text }));
+      response.on("error", reject);
+      const compressed = response.headers["content-encoding"] === "gzip";
+      const stream = compressed ? response.pipe(require("node:zlib").createGunzip()) : response;
+      if (compressed) stream.on("error", reject);
+      stream.setEncoding("utf8");
+      stream.on("data", chunk => { text += chunk; });
+      stream.on("end", () => resolve({ status, headers: response.headers, body: text }));
     });
     req.setTimeout(cfg.githubTimeoutMs || 20000, () => {
       req.destroy(new Error(`GitHub API request timed out after ${cfg.githubTimeoutMs || 20000}ms`));
