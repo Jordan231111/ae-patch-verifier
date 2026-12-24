@@ -16,6 +16,7 @@ function validatedReady(state, cfg) {
   if (state?.schema !== 1 || state.packageName !== cfg.packageName || state.architecture !== cfg.architecture
       || state.state !== 'ready' || !ready || ready.validated !== true
       || !COMMIT.test(ready.moduleSha || '')
+      || !SHA.test(ready.moduleDigest || '') || state.observed?.moduleDigest !== ready.moduleDigest
       || !positive(ready.versionCode) || typeof ready.versionName !== 'string'
       || ready.versionName !== state.observed?.versionName || ready.versionCode !== state.observed?.versionCode
       || state.observed?.moduleSha !== ready.moduleSha

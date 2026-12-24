@@ -13,8 +13,8 @@ const cfg = { githubOwner: 'owner', githubRepo: 'builder', githubRef: 'main',
 function readyState(age = 0) {
   return { schema: 1, packageName: cfg.packageName, architecture: cfg.architecture, state: 'ready',
     checkedAt: new Date(Date.now() - age).toISOString(),
-    observed: { versionCode: 50, versionName: '1.1.6', moduleSha: 'a'.repeat(40) },
-    ready: { validated: true, versionCode: 50, versionName: '1.1.6', moduleSha: 'a'.repeat(40),
+    observed: { versionCode: 50, versionName: '1.1.6', moduleSha: 'a'.repeat(40), moduleDigest: 'e'.repeat(64) },
+    ready: { validated: true, versionCode: 50, versionName: '1.1.6', moduleSha: 'a'.repeat(40), moduleDigest: 'e'.repeat(64),
       certificateSha256: cfg.certificateSha256, bundleSha256: 'b'.repeat(64), cacheKey: 'd'.repeat(64),
       filename: 'ReLevel-1.1.6-arm64-lspatched.apks', sizeBytes: 100, releaseAssetId: 123 } };
 }

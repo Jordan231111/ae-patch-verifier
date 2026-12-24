@@ -58,7 +58,7 @@ Play delivery checks the lock file and the digest of each public wheel in `.gith
 
 ## ReLevel
 
-The Cloudflare Durable Object in `workers/relevel-timer` requests a check every 15 minutes. The public workflow resolves the current Play version and completed module, then prepares a changed input once. Its cache identity includes the signing certificate. Module-only changes can reuse verified recovered game inputs.
+The Cloudflare Durable Object in `workers/relevel-timer` requests a check every 15 minutes. The public workflow resolves the current Play version and completed module, then prepares a changed input once. Its cache identity includes the signing certificate, module commit and APK digest. Each download rechecks the latest completed module and waits for validation if the commit or digest changed. Module-only changes can reuse verified recovered game inputs.
 
 A changed game requires two repeatable pre-init native captures in disposable ARM64 Android. Unknown callbacks, unsupported layouts, nonrepeatable native data, failed hooks or failed signatures cannot publish. The resulting production bundle is checked in a fresh runtime before its ready index advances. Web requests never build or force a retry.
 

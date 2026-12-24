@@ -5,11 +5,11 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { validatedReady } = require('../api/relevel/_ready.js');
 const cfg = { packageName: 'work.ponix.relevel', architecture: 'arm64-v8a', certificateSha256: 'c'.repeat(64), githubOwner: 'owner', githubRepo: 'builder', readyTag:'relevel-ready' };
-const moduleInfo = { sha: 'a'.repeat(40), prebuilt: true };
+const moduleInfo = { sha: 'a'.repeat(40), assetDigest: 'b'.repeat(64), prebuilt: true };
 function state() {
   return { schema: 1, packageName: cfg.packageName, architecture: cfg.architecture, state: 'ready', checkedAt: new Date().toISOString(),
-    observed: { versionCode: 44, versionName: '1.1.3', moduleSha: moduleInfo.sha },
-    ready: { validated: true, moduleSha: moduleInfo.sha, versionCode: 44, versionName: '1.1.3',
+    observed: { versionCode: 44, versionName: '1.1.3', moduleSha: moduleInfo.sha, moduleDigest: moduleInfo.assetDigest },
+    ready: { validated: true, moduleSha: moduleInfo.sha, moduleDigest: moduleInfo.assetDigest, versionCode: 44, versionName: '1.1.3',
       certificateSha256: cfg.certificateSha256, bundleSha256: 'd'.repeat(64), cacheKey: 'e'.repeat(64),
       filename: 'ReLevel-1.1.3-arm64-lspatched.apks', sizeBytes: 1024, releaseAssetId: 123 } };
 }
@@ -17,6 +17,7 @@ test('only the current verified source, module and signing identity are ready', 
   assert.equal(validatedReady(state(), cfg).versionCode, 44);
   for (const change of [s => s.state = 'preparing', s => s.ready.validated = false,
     s => s.ready.moduleSha = 'b'.repeat(40), s => s.observed.versionCode++, s => s.observed.versionName = 'next',
+    s => delete s.ready.moduleDigest, s => s.observed.moduleDigest = 'c'.repeat(64),
     s => s.ready.certificateSha256 = 'f'.repeat(64), s => s.ready.filename = '../wrong.apks',
     s => s.ready.sizeBytes = 0, s => s.ready.releaseAssetId = 0]) {
     const s = state(); change(s); assert.equal(validatedReady(s, cfg), null);
@@ -67,7 +68,8 @@ test('changed and malformed download identities never negotiate a file',async()=
 });
 test('a new prebuilt blocks the prior verified file between timer checks', async () => {
   const ready = state().ready;
-  for (const latest of [{ prebuilt: false }, { prebuilt: true, sha: 'b'.repeat(40) }]) {
+  for (const latest of [{ prebuilt: false }, { ...moduleInfo, sha: 'b'.repeat(40) },
+    { ...moduleInfo, assetDigest: 'f'.repeat(64) }]) {
     const run = handler(ready, () => assert.fail('Old file must not be served'), latest);
     const res = response();
     await run({method:'GET',url:'/api/relevel/download?id=' + ready.cacheKey}, res);

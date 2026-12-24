@@ -17,7 +17,7 @@ module.exports = async function handler(req, res) {
     const latest = ready && ready.cacheKey === id && await resolveModuleCommit(cfg, 'main', {
       requireAsset: 'app-release.apk', requireDigest: true, requiredFiles: ['module.json', 'SHA256SUMS']
     });
-    if (!latest?.prebuilt || ready.moduleSha !== latest.sha) {
+    if (!latest?.prebuilt || ready.moduleSha !== latest.sha || ready.moduleDigest !== latest.assetDigest) {
       res.statusCode = 409; res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ message: 'The verified release changed or is still being prepared. Refresh and retry.' })); return;
     }
