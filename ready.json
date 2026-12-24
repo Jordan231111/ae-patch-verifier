@@ -126,15 +126,16 @@
     "versionCode": 160
   },
   "rustaxion-arm64-release": {
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-rustaxion-arm64-release-52d02855267626aaf621/rustaxion-arm64-release-1.5.0.apks",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-rustaxion-arm64-release-780890ff1359d5883e8e/rustaxion-arm64-release-1.5.0.apks",
     "moduleDigest": "1bdb757a77c2fa9fbfda5374fe35d6fe283766048b35f5e41cb2040b59069f2d",
+    "moduleSha": "67de707c4e36eaf5eda27d5996d9ae5a44151a40",
     "moduleVersion": "0.6.2",
     "recipe": "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1/06f88e5b07901c12f1538587e9d9e795b5208bf8",
-    "requestKey": "167033c08ef180d4a4b65dc3f562e8e442a6fa88ab4018078443991e3157fbab",
-    "sha256": "52d02855267626aaf621aa3353e7848a20873a6ac9a2c6db5c1035147124e441",
+    "requestKey": "ff3dcaeb8aae9f5c73c83a9259a92177e8b267c5fa2c295511a6f2de0b7f5017",
+    "sha256": "780890ff1359d5883e8ec6287fb526c024e13ac3b75172af0a7c20959332d4e4",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "sizeBytes": 313976653,
-    "updatedAt": "2026-12-20T04:36:07Z",
+    "sizeBytes": 313976658,
+    "updatedAt": "2026-12-24T03:21:06Z",
     "version": "1.5.0",
     "versionCode": 10502
   }
