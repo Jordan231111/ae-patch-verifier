@@ -28,18 +28,18 @@
   },
   "anothereden-global-arm64-release": {
     "companionDigest": "f9486ecf8d3b69d0722f6e89266febd2f4af9a7a9b430fae4b04b8be51d6dd61",
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-anothereden-global-arm64-release-626f9039f820e2ea6459/anothereden-global-arm64-release-3.18.10.apks",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-anothereden-global-arm64-release-a9f6688d5719a373469c/anothereden-global-arm64-release-3.18.11.apks",
     "loaderBuild": 487,
     "moduleDigest": "977ef388dfdeb50276f0d4d67bddc7cc8467f9882ece13cff570ae92b6aee2b8",
     "moduleSha": "3cf8dd8b311a0b014d6fb65191cda25b7f425198",
     "recipe": "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1/f9486ecf8d3b69d0722f6e89266febd2f4af9a7a9b430fae4b04b8be51d6dd61/bb015d37b53f4f39f7f11d54dd2a9f6a5846dc998f67665d605b68bcc4784d9f/prepare-v1",
-    "requestKey": "15718bc54633c30a89fbd2e60a22dc72a9085ae376db70031e72014df578b768",
-    "sha256": "626f9039f820e2ea6459ddea2b7f908c6be00846829e4b53698aacba6c87689f",
+    "requestKey": "7525eac008c6b75d4936ce5dbe809732ec6fefa71a795385b79b48a4aee72063",
+    "sha256": "a9f6688d5719a373469c80a53e4f80f321fdaea78169de19decbd1a6991329b4",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "sizeBytes": 253020793,
-    "updatedAt": "2026-12-17T18:43:17Z",
-    "version": "3.18.10",
-    "versionCode": 719
+    "sizeBytes": 253031224,
+    "updatedAt": "2026-12-24T03:21:46Z",
+    "version": "3.18.11",
+    "versionCode": 722
   },
   "anothereden-japan-arm64-debug": {
     "companionDigest": "f9486ecf8d3b69d0722f6e89266febd2f4af9a7a9b430fae4b04b8be51d6dd61",
