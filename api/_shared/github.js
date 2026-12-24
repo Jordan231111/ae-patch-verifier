@@ -129,25 +129,37 @@ async function githubJson(cfg, method, apiPath, body) {
 
 const MODULE_RELEASE_TAG = /^module-([0-9a-f]{40})$/i;
 
-// Full commit SHAs that already have a durable `module-<sha>` release published by the module
-// repo's Android Build CI. Optionally require a specific asset (e.g. "app-release.apk") so we only
-// count releases that actually carry the variant the build will download.
-async function publishedModuleShas(cfg, asset) {
-  const releases = await githubJson(
-    cfg,
-    "GET",
-    `/repos/${cfg.moduleOwner}/${cfg.moduleRepo}/releases?per_page=100`
-  );
+// Most repositories fit on one page. Match releases in branch order so publishing
+// an older build later cannot make the website go backwards.
+async function publishedModuleShas(cfg, base, options) {
+  const { requireAsset, requireDigest, legacyAsset, requiredFiles = [] } = options;
   const shas = new Map();
-  for (const rel of Array.isArray(releases) ? releases : []) {
-    const match = MODULE_RELEASE_TAG.exec((rel && rel.tag_name) || "");
-    if (!match || rel.draft) continue;
-    const selectedAsset = asset && (rel.assets || []).find(a => a && a.name === asset && a.state === "uploaded" && a.size > 0);
-    if (asset && !selectedAsset) continue;
-    const digest = selectedAsset?.digest;
-    shas.set(match[1].toLowerCase(), /^sha256:[a-f0-9]{64}$/.test(digest || "") ? digest.slice(7) : null);
+  for (let page = 1; ; page++) {
+    const suffix = page > 1 ? `&page=${page}` : "";
+    const releases = await githubJson(cfg, "GET", `${base}/releases?per_page=100${suffix}`);
+    for (const rel of releases) {
+      if (!rel || rel.draft) continue;
+      const match = MODULE_RELEASE_TAG.exec(rel.tag_name);
+      // Older workshop releases identify the APK by hash and the source by commit.
+      const legacy = legacyAsset && /^workshop-input-([a-f0-9]{20})$/.exec(rel.tag_name);
+      const sha = match ? match[1].toLowerCase() : legacy && rel.target_commitish;
+      if (!/^[a-f0-9]{40}$/.test(sha)) continue;
+      const find = name => (rel.assets || []).find(a => a && a.name === name && a.state === "uploaded" && a.size > 0);
+      if (!requiredFiles.every(find)) continue;
+      const apk = (!legacy && requireAsset && find(requireAsset)) || (legacyAsset && find(legacyAsset));
+      if (requireAsset && !apk) continue;
+      const digest = /^sha256:([a-f0-9]{64})$/.exec(apk?.digest)?.[1] ?? null;
+      if (requireDigest && !digest) continue;
+      if (legacy && (!digest?.startsWith(legacy[1]) || shas.has(sha))) continue;
+      const selection = { assetDigest: digest };
+      if (apk && apk.name !== requireAsset) {
+        selection.moduleTag = rel.tag_name;
+        selection.moduleAsset = apk.name;
+      }
+      shas.set(sha, selection);
+    }
+    if (releases.length < 100) return shas;
   }
-  return shas;
 }
 
 async function resolveModuleCommit(cfg, moduleSource, options = {}) {
@@ -155,37 +167,27 @@ async function resolveModuleCommit(cfg, moduleSource, options = {}) {
     throw new Error("Module commit source is not configured");
   }
   const ref = moduleSourceRef(cfg, moduleSource);
-  // List recent branch commits (newest first) instead of just HEAD, so we can hand the builder the
-  // newest completed prebuilt. The website never compiles the module; that
-  // belongs to module CI, outside the user's APKS build.
+  const base = `/repos/${cfg.moduleOwner}/${cfg.moduleRepo}`;
   const [commits, shas] = await Promise.all([
-    githubJson(cfg, "GET", `/repos/${cfg.moduleOwner}/${cfg.moduleRepo}/commits?sha=${encodeURIComponent(ref)}&per_page=30`),
-    options.preferPrebuilt === false ? null : publishedModuleShas(cfg, options.requireAsset).catch(() => new Map())
+    githubJson(cfg, "GET", `${base}/commits?sha=${encodeURIComponent(ref)}&per_page=30`),
+    options.preferPrebuilt === false ? new Map() : publishedModuleShas(cfg, base, options)
   ]);
   const head = Array.isArray(commits) ? commits[0] : null;
   if (!head || typeof head.sha !== "string" || head.sha.length < 7) {
     throw new Error(`Could not resolve latest ${moduleSourceLabel(moduleSource)} module commit`);
   }
 
-  let chosen = head;
-  let prebuilt = false;
-  // Main may use the newest completed build. Other variants require their
-  // exact branch HEAD, never a pre-fork ancestor from main.
-  if (shas) {
-    const matches = commit => {
-      const sha = String(commit?.sha).toLowerCase();
-      return options.requireDigest ? Boolean(shas.get(sha)) : shas.has(sha);
-    };
-    const withPrebuilt = moduleSource === "main"
-      ? commits.find(matches)
-      : (matches(head) ? head : null);
-    if (withPrebuilt) {
-      chosen = withPrebuilt;
-      prebuilt = true;
-    }
+  // Only main can use a completed ancestor. Keep later pages on the same history.
+  const matches = commit => shas.has(String(commit?.sha).toLowerCase());
+  let batch = moduleSource === "main" ? commits : [head];
+  let chosen = batch.find(matches);
+  for (let page = 2; !chosen && shas.size && batch.length === 30; page++) {
+    batch = await githubJson(cfg, "GET", `${base}/commits?sha=${head.sha}&per_page=30&page=${page}`);
+    chosen = batch.find(matches);
   }
-  return { sha: chosen.sha, shortSha: chosen.sha.slice(0, 7), ref, prebuilt,
-    ...(prebuilt && options.requireAsset && { assetDigest: shas.get(chosen.sha.toLowerCase()) }) };
+  const sha = (chosen || head).sha;
+  return { sha, shortSha: sha.slice(0, 7), ref, prebuilt: Boolean(chosen),
+    ...(chosen && options.requireAsset && shas.get(sha.toLowerCase())) };
 }
 
 module.exports = {

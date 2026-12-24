@@ -22,8 +22,8 @@ class DeliveryChecks(unittest.TestCase):
         self.root = Path(workspace.name)
         self.spec = refresh.INPUTS["grandsummoners"]
         self.variant = next(a for a in refresh.CATALOG if a["id"] == "grandsummoners")["variants"][0]
-        self.target = dict(app="grandsummoners", version=self.variant["version"], code=self.variant["versionCode"],
-                           module=self.spec["moduleSha256"], recipe=refresh.INPUTS["anotherEdenPatcher"]["sha256"]
+        self.target = dict(app="grandsummoners", version="4.5.1", code=1434,
+                           module="a" * 40, moduleDigest="b" * 64, recipe=refresh.INPUTS["anotherEdenPatcher"]["sha256"]
                            + "/" + self.variant["signer"])
 
     def test_new_build_uses_japanese_store_and_exact_private_release_without_compiling(self):
@@ -36,15 +36,19 @@ class DeliveryChecks(unittest.TestCase):
         signer = {"TEMPLATE_CERT_SHA256": self.variant["signer"]}
         with patch.dict(os.environ, env), patch.object(refresh, "signer_env", return_value=signer), \
                 patch.object(refresh, "download_original", return_value=play) as obtain, \
+                patch.object(refresh, "badging", return_value=("module", "1.2.3", 42, "", 29)), \
                 patch.object(refresh, "private_file") as private, patch.object(refresh.subprocess, "run") as build:
             info = refresh.build_private(self.target, self.variant, self.root, self.root / "out.apks", None)
             obtain.assert_called_once_with(self.variant["packageName"], self.target, self.root, "ja-JP")
-            self.assertEqual(private.call_args.args[0], ["release", "download", self.spec["moduleTag"],
+            self.assertEqual(private.call_args.args[0], ["release", "download", "module-" + self.target["module"],
                              "-R", self.spec["repository"], "-p", "app-release.apk", "-O", "-"])
-            self.assertEqual(info["moduleDigest"], self.spec["moduleSha256"])
-            self.assertEqual("module-" + info["moduleSha"], self.spec["moduleTag"])
+            self.assertEqual(private.call_args.args[-1], self.target["moduleDigest"])
+            self.assertEqual(info["moduleDigest"], self.target["moduleDigest"])
+            self.assertEqual(info["moduleSha"], self.target["module"])
+            self.assertEqual(info["moduleVersion"], "1.2.3")
             self.assertEqual(build.call_args.kwargs["env"], signer)
             args = build.call_args.args[0]
+            self.assertEqual(args[args.index("--module-digest") + 1], self.target["moduleDigest"])
             self.assertEqual(args[args.index("--source-kind") + 1], "google-play")
             self.assertEqual(args[args.index("--source-cert") + 1], self.spec["sourceSigner"])
             self.assertEqual(args[args.index("--app") + 1], "grandsummoners")
@@ -55,10 +59,21 @@ class DeliveryChecks(unittest.TestCase):
 
     def test_changed_prebuilt_or_recipe_cannot_start_delivery(self):
         with patch.object(refresh, "download_original") as download:
-            for key in ["recipe", "module"]:
-                with self.assertRaisesRegex(ValueError, "module or signing recipe"):
+            for key in ["recipe", "module", "moduleDigest", "moduleTag", "moduleAsset"]:
+                with self.assertRaisesRegex(ValueError, "module"):
                     refresh.build_private(dict(self.target, **{key: "wrong"}), self.variant, self.root, self.root / "out.apks", None)
             download.assert_not_called()
+
+    def test_legacy_workshop_release_must_match_the_selected_digest(self):
+        rust = refresh.INPUTS["rustaxion"]
+        tag = "workshop-input-" + self.target["moduleDigest"][:20]
+        target = dict(self.target, moduleTag=tag, moduleAsset="module.apk")
+        self.assertEqual(refresh.module_release(target, rust)[2:], (tag, "module.apk"))
+        self.assertEqual(refresh.module_release(self.target, rust)[2:], ("module-" + self.target["module"], "app-release.apk"))
+        with self.assertRaises(ValueError):
+            refresh.module_release(dict(target, moduleDigest="c" * 64), rust)
+        with self.assertRaises(ValueError):
+            refresh.module_release(target, self.spec)
 
     def test_archive_signatures_and_full_bundle_digest_are_required(self):
         path = self.root / "fixture.apks"

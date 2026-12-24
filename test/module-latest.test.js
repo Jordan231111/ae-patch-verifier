@@ -48,7 +48,7 @@ test('latest module metadata requires the chosen prebuilt flavor and exposes the
   assert.equal(calls.length, count);
 });
 
-test('a debug-only release cannot be presented as the latest release APK', async () => {
+function releaseSource() {
   const head = 'a'.repeat(40), previous = 'b'.repeat(40);
   const responses = {
     '/repos/owner/module/commits?sha=main&per_page=30': [{ sha: head }, { sha: previous }],
@@ -68,6 +68,11 @@ test('a debug-only release cannot be presented as the latest release APK', async
   } };
   const api = load('api/_shared/github.js', { https });
   const cfg = { githubToken: 'test-token', moduleOwner: 'owner', moduleRepo: 'module', moduleRef: 'main' };
+  return { api, cfg, responses, head, previous };
+}
+
+test('a debug-only release cannot be presented as the latest release APK', async () => {
+  const { api, cfg, responses, head, previous } = releaseSource();
   assert.equal((await api.resolveModuleCommit(cfg, 'main', { requireAsset: 'app-release.apk' })).sha, previous);
   assert.equal((await api.resolveModuleCommit(cfg, 'main', { requireAsset: 'app-debug.apk' })).sha, head);
   cfg.houdiniModuleRef = 'houdini-x64-rewrite';
@@ -76,5 +81,40 @@ test('a debug-only release cannot be presented as the latest release APK', async
   assert.equal(missing.sha, head); assert.equal(missing.prebuilt, false);
   const exact = await api.resolveModuleCommit(cfg, 'houdini-x64-rewrite', { requireAsset: 'app-debug.apk' });
   assert.equal(exact.sha, head); assert.equal(exact.prebuilt, true);
+});
 
+test('legacy APKs require a matching digest prefix and yield to newer branch releases', async () => {
+  const { api, cfg, responses, head, previous } = releaseSource();
+  const digest = 'c'.repeat(64);
+  const legacy = { tag_name: 'workshop-input-' + digest.slice(0, 20), target_commitish: previous,
+    assets: [{ name: 'module.apk', state: 'uploaded', size: 12, digest: 'sha256:' + digest }] };
+  const options = { requireAsset: 'app-release.apk', requireDigest: true, legacyAsset: 'module.apk' };
+  responses['/repos/owner/module/releases?per_page=100'] = [
+    { ...legacy, target_commitish: head, tag_name: 'workshop-input-' + '0'.repeat(20) }, legacy
+  ];
+  const selected = await api.resolveModuleCommit(cfg, 'main', options);
+  assert.equal(selected.sha, previous);
+  assert.equal(selected.assetDigest, digest);
+  assert.equal(selected.moduleTag, legacy.tag_name);
+  assert.equal(selected.moduleAsset, 'module.apk');
+  assert.equal((await api.resolveModuleCommit(cfg, 'main', { ...options, legacyAsset: undefined })).prebuilt, false);
+
+  responses['/repos/owner/module/releases?per_page=100'].push({
+    tag_name: 'module-' + head, assets: [{ ...legacy.assets[0], name: 'app-release.apk' }]
+  });
+  const newer = await api.resolveModuleCommit(cfg, 'main', options);
+  assert.equal(newer.sha, head);
+  assert.equal(newer.moduleTag, undefined);
+});
+
+test('releases stay discoverable past the first page of commits and releases', async () => {
+  const { api, cfg, responses, head, previous } = releaseSource();
+  const releases = '/repos/owner/module/releases?per_page=100';
+  responses[releases + '&page=2'] = responses[releases];
+  responses[releases] = Array.from({ length: 100 }, () => ({ draft: true }));
+  responses['/repos/owner/module/commits?sha=main&per_page=30'] = Array.from({ length: 30 }, () => ({ sha: head }));
+  responses['/repos/owner/module/commits?sha=' + head + '&per_page=30&page=2'] = [{ sha: previous }];
+  const selected = await api.resolveModuleCommit(cfg, 'main', { requireAsset: 'app-release.apk' });
+  assert.equal(selected.sha, previous);
+  assert.equal(selected.prebuilt, true);
 });

@@ -1,6 +1,6 @@
 const { relevelConfig } = require('./_config.js');
 const { resolveReady } = require('./_ready.js');
-const { githubRequest } = require('../_shared/github.js');
+const { githubRequest, resolveModuleCommit } = require('../_shared/github.js');
 
 module.exports = async function handler(req, res) {
   res.setHeader('cache-control', 'no-store');
@@ -13,7 +13,11 @@ module.exports = async function handler(req, res) {
     if (!/^[a-f0-9]{64}$/.test(id)) { res.statusCode = 400; res.end('Invalid download identity'); return; }
     const cfg = relevelConfig();
     const { ready } = await resolveReady(cfg);
-    if (!ready || ready.cacheKey !== id) {
+    // A signed release may have landed since the last scheduled validation.
+    const latest = ready && ready.cacheKey === id && await resolveModuleCommit(cfg, 'main', {
+      requireAsset: 'app-release.apk', requireDigest: true, requiredFiles: ['module.json', 'SHA256SUMS']
+    });
+    if (!latest?.prebuilt || ready.moduleSha !== latest.sha) {
       res.statusCode = 409; res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ message: 'The verified release changed or is still being prepared. Refresh and retry.' })); return;
     }

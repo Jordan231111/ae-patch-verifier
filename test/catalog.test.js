@@ -81,7 +81,9 @@ test("the library index lists every selectable edition without reading or sendin
 
 test("release details prefer current GitHub receipts and can fall back during an API outage", async () => {
   const seed = catalog.apps.find(app => app.id === "epicconquest").variants[0];
-  const current = { ...seed, moduleVersion: "1.2.3", updatedAt: "2099-01-01T00:00:00Z" };
+  const current = { ...seed, version: "1.0", versionCode: 1, sizeBytes: 512, sha256: "a".repeat(64),
+    moduleVersion: "1.2.3", updatedAt: "2099-01-01T00:00:00Z" };
+  current.downloadUrl = `https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-${seed.id}-${current.sha256.slice(0, 20)}/${seed.id}-${current.version}.apks`;
   let apiWorks = true, apiReads = 0, fallbackReads = 0;
   const index = loadIndex({
     config: () => ({ githubToken: "test" }),
@@ -127,22 +129,28 @@ test("the row always shows one confirmed app version and file details require a 
   assert.deepEqual(workshopRelease({}, { data: { versionName: "3.17.71" } }), { label: "v3.17.71", bundle: null });
 });
 
-test("the catalog contains supported editions and only offers identified signed releases", () => {
+test("no edition can select a fixed module or fall back to a shipped download", () => {
   assert.equal(new Set(catalog.apps.map(app => app.id)).size, catalog.apps.length);
   const ids = new Set();
   for (const app of catalog.apps) {
     assert.ok(app.variants.length);
+    const spec = inputs[app.id];
+    if (spec) {
+      assert.equal(spec.moduleRef, "main");
+      for (const key of ["moduleTag", "moduleSha256", "moduleVersion", "moduleSha", "moduleDigest"]) {
+        assert.equal(Object.hasOwn(spec, key), false, app.id + " has a fixed " + key);
+      }
+    }
     for (const variant of app.variants) {
       assert.ok(!ids.has(variant.id));
       ids.add(variant.id);
-      assert.match(variant.version, /^\d/);
-      assert.ok(variant.versionCode > 0);
-      assert.ok(variant.sizeBytes > 0);
+      for (const key of ["version", "versionCode", "downloadUrl", "sha256", "moduleVersion", "moduleSha", "moduleDigest", "requestKey"]) {
+        assert.equal(Object.hasOwn(variant, key), false, variant.id + " has a fixed " + key);
+      }
       if (app.statusUrl) {
         assert.equal(app.statusUrl, "/api/relevel/status");
-      } else if (variant.downloadUrl) {
-        assert.match(variant.sha256, /^[a-f0-9]{64}$/);
-        assert.match(variant.downloadUrl, /^https:\/\/github\.com\/Jordan231111\/ae-patch-verifier\/releases\/download\/catalog-/);
+      } else {
+        assert.equal(variant.signer, inputs.sharedSigning.certificateSha256);
       }
     }
   }
@@ -195,6 +203,13 @@ test("Daphne requests a Japanese Play release without preflighting the fallback"
     },
     "../../api/_shared/github": {
       config: () => config,
+      async resolveModuleCommit(cfg, source, options) {
+        assert.equal(cfg.moduleRepo, "Wizardry-Variants-Daphne");
+        assert.equal(source, "main");
+        assert.equal(options.requireAsset, "app-lsposed-release.apk");
+        assert.equal(options.requireDigest, true);
+        return { prebuilt: true, sha: "a".repeat(40), assetDigest: "b".repeat(64) };
+      },
       async githubJson(_config, method, path, body) {
         if (method === "GET") throw Object.assign(new Error("not found"), { status: 404 });
         if (method === "PUT") return { content: { sha: "ticket" } };
@@ -202,7 +217,8 @@ test("Daphne requests a Japanese Play release without preflighting the fallback"
         const candidate = JSON.parse(body.inputs.candidate);
         assert.equal(candidate.app, app.id);
         assert.equal(candidate.source, "google-play");
-        assert.equal(candidate.module, inputs.daphne.moduleSha256);
+        assert.equal(candidate.module, "a".repeat(40));
+        assert.equal(candidate.moduleDigest, "b".repeat(64));
         assert.equal(candidate.recipe, require("../api/_shared/recipes").recipe(app.id));
         assert.equal(candidate.previous, null);
         seen.push("dispatch");
@@ -227,14 +243,14 @@ test("Daphne requests a Japanese Play release without preflighting the fallback"
 
 test("only a matching immutable signed asset can replace its own catalog entry", () => {
   const seed = catalog.apps.find(app => app.id === "rustaxion").variants[0];
-  const next = { ...seed, version: "2.0.0", versionCode: seed.versionCode + 1, sizeBytes: 100,
+  const next = { ...seed, version: "2.0.0", versionCode: 12, sizeBytes: 100,
     updatedAt: "2099-01-01T00:00:00Z", sha256: "a".repeat(64) };
   next.downloadUrl = `https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-${seed.id}-${next.sha256.slice(0, 20)}/${seed.id}-${next.version}.apks`;
   const apply = delta => mergeReady(catalog, { [seed.id]: { ...next, ...delta } }).apps
     .find(app => app.id === "rustaxion").variants[0];
   assert.equal(apply({}).downloadUrl, next.downloadUrl);
   for (const delta of [{ signer: "changed" }, { downloadUrl: "https://example.org/file" },
-    { versionCode: seed.versionCode - 1 }, { updatedAt: "invalid" }, { sizeBytes: 0 }]) {
+    { versionCode: 0 }, { updatedAt: "invalid" }, { sizeBytes: 0 }]) {
     assert.deepEqual(apply(delta), seed);
   }
   assert.deepEqual(mergeReady(catalog, undefined), catalog);

@@ -17,7 +17,7 @@ function mergeReady(seed, records) {
       if (app.statusUrl || !next || typeof next.version !== "string"
           || !/^[\w.-]+$/.test(next.version) || !/^[a-f0-9]{64}$/.test(next.sha256)
           || next.signer !== variant.signer || !Number.isSafeInteger(next.versionCode)
-          || next.versionCode < variant.versionCode || !Number.isSafeInteger(next.sizeBytes) || next.sizeBytes < 1
+          || next.versionCode < (variant.versionCode ?? 1) || !Number.isSafeInteger(next.sizeBytes) || next.sizeBytes < 1
           || !Number.isFinite(Date.parse(next.updatedAt)) || (variant.updatedAt && Date.parse(next.updatedAt) < Date.parse(variant.updatedAt))) {
         return variant;
       }
@@ -66,7 +66,7 @@ async function handler(req, res) {
         { signal: AbortSignal.timeout(cfg.githubToken ? 1000 : 2500) });
       if (response.ok) records = await response.json();
     } catch {
-      // The deploy snapshot survives an origin outage.
+      // Only edition metadata is available without a verified receipt.
     }
   }
   res.end(JSON.stringify(mergeReady(catalog, records)));

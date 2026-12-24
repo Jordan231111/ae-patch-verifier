@@ -7,7 +7,7 @@ function transferRecord(variant, key, ticket, now = Date.now()) {
   const record = ticket?.transfer;
   if (!record || ticket.key !== key || record.requestKey !== key || record.variant !== variant.id
       || record.version !== ticket.version || record.signer !== variant.signer
-      || !Number.isSafeInteger(record.versionCode) || record.versionCode < variant.versionCode
+      || !Number.isSafeInteger(record.versionCode) || record.versionCode < (variant.versionCode ?? 1)
       || !Number.isSafeInteger(record.sizeBytes) || record.sizeBytes <= 0
       || !Number.isSafeInteger(record.artifactId) || record.artifactId <= 0
       || !Number.isSafeInteger(record.runId) || record.runId <= 0 || record.runId !== ticket.runId

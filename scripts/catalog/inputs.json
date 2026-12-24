@@ -4,8 +4,7 @@
   },
   "daphne": {
     "repository": "Jordan231111/Wizardry-Variants-Daphne",
-    "moduleVersion": "3.0.2",
-    "moduleSha256": "6f1172380751996591499b75a723c254124cd14fb3792b7681370200548ae00a",
+    "moduleRef": "main",
     "sourceSigner": "dcbc2d97088c05aa96138b5911f183f3e924d0cf6168ddf9ce24db6c88c781b9",
     "packager": {
       "repository": "Jordan231111/Wizardry-Variants-Daphne",
@@ -18,13 +17,11 @@
       },
       "fastArchive": true
     },
-    "moduleTag": "module-0ab3ccc2456981cc98a8e5b5a48b572830b9141f",
     "moduleAsset": "app-lsposed-release.apk"
   },
   "rustaxion": {
     "repository": "Jordan231111/rustAxionModule",
-    "moduleVersion": "0.6.2",
-    "moduleSha256": "1bdb757a77c2fa9fbfda5374fe35d6fe283766048b35f5e41cb2040b59069f2d",
+    "moduleRef": "main",
     "sourceSigner": "94e57893b8dea2d5f1df56aa886e1c4e31c0a1ddae4ba6839b56aeb69669c9cf",
     "packager": {
       "repository": "Jordan231111/rustAxionModule",
@@ -37,8 +34,8 @@
       },
       "fastArchive": true
     },
-    "moduleTag": "workshop-input-1bdb757a77c2fa9fbfda",
-    "moduleAsset": "module.apk"
+    "moduleAsset": "app-release.apk",
+    "legacyModuleAsset": "module.apk"
   },
   "epicconquest": {
     "repository": "Jordan231111/epicconquest",
@@ -83,10 +80,8 @@
   },
   "grandsummoners": {
     "repository": "Jordan231111/grand-summoners-lsposed",
-    "moduleTag": "module-17b06e5d0d1f735b4b742002da8bfeb154ae2f73",
+    "moduleRef": "main",
     "moduleAsset": "app-release.apk",
-    "moduleVersion": "0.5.0",
-    "moduleSha256": "c9a4babc007fa52c942436a0f0e227dc9b2427c4328b9e4a510826d06938a4a1",
     "sourceSigner": "75024b5049691f19a01510b7fe2f3b4b76ca7afae2a6712c119dd51c46b64850"
   }
 }

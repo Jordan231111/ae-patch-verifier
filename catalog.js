@@ -21,7 +21,8 @@
     grandsummoners: ["GS", 7], onceworld: ["OW", 4], relevel: ["RL", 5], rustaxion: ["RA", 6], daphne: ["WD", 0]
   };
   const pendingStates = new Set(["preparing", "queued", "pending", "running", "in_progress", "building"]);
-  const maxBuildWait = 12 * 60 * 1000;
+  // Match the server's ticket lifetime, including time queued before a runner starts.
+  const maxBuildWait = 30 * 60 * 1000;
   const receipts = new Map();
   let receiptRequest;
   let receiptsExpireAt = 0;
@@ -397,7 +398,8 @@
         job.phase = "preparing";
         render();
         const elapsed = Date.now() - startedAt;
-        const interval = elapsed < 12000 ? 4000 : elapsed < 60000 ? 1250 : elapsed < 120000 ? 2500 : 5000;
+        const interval = elapsed < 12000 ? 4000 : elapsed < 60000 ? 1250 :
+          elapsed < 120000 ? 2500 : elapsed < 300000 ? 5000 : 15000;
         const delay = Math.min(interval + transientFailures * 1500, deadline - Date.now());
         if (delay <= 0) throw new DOMException("Build timed out", "TimeoutError");
         await new Promise(resolve => setTimeout(resolve, delay));

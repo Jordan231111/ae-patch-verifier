@@ -4,6 +4,9 @@ function relevelConfig() {
   const base = config();
   return {
     ...base,
+    moduleOwner: 'Jordan231111',
+    moduleRepo: 'ReLevel',
+    moduleRef: 'main',
     githubTimeoutMs: Math.min(base.githubTimeoutMs, 8000),
     packageName: 'work.ponix.relevel',
     architecture: 'arm64-v8a',

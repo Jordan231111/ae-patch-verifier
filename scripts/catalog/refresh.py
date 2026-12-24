@@ -16,7 +16,7 @@ import tempfile
 import time
 import urllib.request
 
-from bundle import certificate, digest, verify_bundle
+from bundle import badging, certificate, digest, verify_bundle
 from publish import bundle_name, delivery_dir, has_published_asset, ready_file
 from ae_inputs import verify_bundle_inputs
 
@@ -83,19 +83,39 @@ def signer_env(identity):
     return signing
 
 
+def module_release(target, spec):
+    sha, checksum = target.get("module"), target.get("moduleDigest")
+    if not re.fullmatch(r"[a-f0-9]{40}", sha or "") or not re.fullmatch(r"[a-f0-9]{64}", checksum or ""):
+        raise ValueError("The requested module release is missing its commit or checksum")
+    tag = target.get("moduleTag", f"module-{sha}")
+    asset = target.get("moduleAsset", spec["moduleAsset"])
+    legacy = bool(spec.get("legacyModuleAsset")) and asset == spec["legacyModuleAsset"]
+    if (asset != spec["moduleAsset"] and not legacy) or (
+            tag != f"module-{sha}" and not (legacy and tag == f"workshop-input-{checksum[:20]}")):
+        raise ValueError("Unexpected module release tag or asset")
+    return sha, checksum, tag, asset
+
+
+def module_version(module):
+    version = badging(module, "aapt2")[1]
+    if not re.fullmatch(r"[\w.+-]+", version, re.ASCII):
+        raise ValueError("Invalid release APK version")
+    return version
+
+
 def build_grand_summoners(target, variant, root, output, identity):
     spec = INPUTS["grandsummoners"]
+    sha, checksum, tag, asset = module_release(target, spec)
     patcher = INPUTS["anotherEdenPatcher"]
     recipe = "/".join((patcher["sha256"], INPUTS["sharedSigning"]["certificateSha256"]))
-    if target["module"] != spec["moduleSha256"] or target.get("recipe") != recipe:
+    if target.get("recipe") != recipe:
         raise ValueError("The requested module or signing recipe changed")
     module = root / "app-release.apk"
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=2) as pool:
         original = pool.submit(download_original, variant["packageName"], target, root, "ja-JP")
-        private_file(["release", "download", spec["moduleTag"], "-R", spec["repository"],
-                      "-p", spec["moduleAsset"], "-O", "-"],
-                     {**child_env(), "GH_TOKEN": os.environ["MODULE_READ_TOKEN"]}, module, spec["moduleSha256"])
+        private_file(["release", "download", tag, "-R", spec["repository"], "-p", asset, "-O", "-"],
+                     {**child_env(), "GH_TOKEN": os.environ["MODULE_READ_TOKEN"]}, module, checksum)
         source = original.result()
     manifest = json.loads((source / "manifest.json").read_bytes())
     if target["version"] not in ("unknown", manifest["version_name"]) or (
@@ -105,16 +125,16 @@ def build_grand_summoners(target, variant, root, output, identity):
     prepared = time.monotonic()
     print(f"Original app and signed prebuilt ready in {prepared - started:.2f}s.", flush=True)
     signing = signer_env(identity)
-    sha = spec["moduleTag"].removeprefix("module-")
     subprocess.run([sys.executable, ROOT / "scripts/catalog/build_apks.py", "--app", "grandsummoners",
                     "--source", source, "--source-kind", kind, "--module", module, "--module-sha", sha,
+                    "--module-digest", checksum,
                     "--patcher", ROOT / patcher["file"], "--output", output,
                     "--sdk", Path(os.environ["ANDROID_HOME"]) / "build-tools/37.0.0",
                     "--version-code", str(manifest["version_code"]), "--version-name", manifest["version_name"],
                     "--source-cert", spec["sourceSigner"], "--module-cert", signing["TEMPLATE_CERT_SHA256"]],
                    check=True, env=signing, timeout=480)
     print(f"Signed bundle produced in {time.monotonic() - prepared:.2f}s.", flush=True)
-    return {"moduleDigest": spec["moduleSha256"], "moduleSha": sha, "moduleVersion": spec["moduleVersion"],
+    return {"moduleDigest": checksum, "moduleSha": sha, "moduleVersion": module_version(module),
             "recipe": recipe, "loaderBuild": patcher["build"]}
 
 
@@ -123,17 +143,7 @@ def build_private(target, variant, root, output, identity):
         return build_grand_summoners(target, variant, root, output, identity)
     started = time.monotonic()
     spec = INPUTS[target["app"]]
-    tracks_module = bool(spec.get("moduleRef"))
-    if tracks_module:
-        module_sha = target["module"]
-        module_digest = target.get("moduleDigest", "")
-        if not re.fullmatch(r"[a-f0-9]{40}", module_sha) or not re.fullmatch(r"[a-f0-9]{64}", module_digest):
-            raise ValueError("The requested module release is missing its commit or checksum")
-        module_tag = f"module-{module_sha}"
-    else:
-        module_tag, module_digest = spec["moduleTag"], spec["moduleSha256"]
-        if target["module"] != module_digest:
-            raise ValueError("The requested private input has changed")
+    module_sha, module_digest, module_tag, module_asset = module_release(target, spec)
     package = variant["packageName"]
     env = {**child_env(), "GH_TOKEN": os.environ["MODULE_READ_TOKEN"]}
     module = root / "module.apk"
@@ -152,7 +162,7 @@ def build_private(target, variant, root, output, identity):
         originals = pool.submit(verified_originals, package, target, root, spec["sourceSigner"],
                                 "ja-JP" if variant.get("region") == "japan" else "en-US")
         prebuilt = pool.submit(private_file, ["release", "download", module_tag,
-                              "-R", spec["repository"], "-p", spec["moduleAsset"], "-O", "-"], env, module, module_digest)
+                              "-R", spec["repository"], "-p", module_asset, "-O", "-"], env, module, module_digest)
         companion = pool.submit(download_companion, root / "companion.apk") if target["app"] == "epicconquest" else None
         downloads = []
         for name, fingerprint in packager["files"].items():
@@ -181,24 +191,20 @@ def build_private(target, variant, root, output, identity):
     # This is the existing pinned private packager. Only its final APK set may be published.
     archive_args = ["--fast-archive"] if packager["fastArchive"] else []
     packager_receipt = root / "packager-receipt.json"
-    if tracks_module:
-        archive_args += ["--receipt", packager_receipt]
+    archive_args += ["--receipt", packager_receipt]
     subprocess.run([sys.executable, tools / "package-lspatch.py", "--module", module, "--output", output,
                     *archive_args, *companion_args, *apks],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=signing, timeout=480)
     print(f"Signed bundle produced in {time.monotonic() - prepared:.2f}s.", flush=True)
-    metadata = {"moduleDigest": module_digest, "recipe": selected_recipe}
-    if tracks_module:
-        receipt = json.loads(packager_receipt.read_bytes())
+    receipt = json.loads(packager_receipt.read_bytes())
+    if receipt["module_sha256"] != module_digest:
+        raise ValueError("The packaged module does not match the requested checksum")
+    version = module_version(module)
+    if target["app"] == "epicconquest":
         source = receipt["module_source"]
-        version = source["versionName"]
-        if (source["moduleCommit"] != module_sha or receipt["module_sha256"] != module_digest
-                or not re.fullmatch(r"[\w.+-]+", version, re.ASCII)):
+        if source["moduleCommit"] != module_sha or source["versionName"] != version:
             raise ValueError("The packaged module does not match the requested release")
-        metadata.update(moduleSha=module_sha, moduleVersion=version)
-    else:
-        metadata["moduleVersion"] = spec["moduleVersion"]
-    return metadata
+    return {"moduleSha": module_sha, "moduleDigest": module_digest, "moduleVersion": version, "recipe": selected_recipe}
 
 
 def prepare(target, existing, identity=None):
@@ -225,6 +231,11 @@ def prepare(target, existing, identity=None):
                 verify_bundle_inputs(output, input_receipt, target, INPUTS)
                 metadata.update(moduleDigest=input_receipt["moduleSha256"], recipe=input_receipt["recipe"],
                                 companionDigest=input_receipt["companionSha256"], loaderBuild=input_receipt["loaderBuild"])
+            else:
+                checksum = digest(Path(os.environ["MODULE_APK"]))
+                if checksum != target.get("moduleDigest"):
+                    raise ValueError("The module APK changed after the download was requested")
+                metadata["moduleDigest"] = checksum
         else:
             output = root / "bundle.apks"
             metadata = build_private(target, variant, root, output, identity)
@@ -233,7 +244,7 @@ def prepare(target, existing, identity=None):
         started = time.monotonic()
         receipt = verify_bundle(*verify_args)
         print(f"Finished file and Android signatures verified in {time.monotonic() - started:.2f}s.", flush=True)
-        if receipt["versionCode"] < current["versionCode"]:
+        if receipt["versionCode"] < current.get("versionCode", 1):
             raise ValueError("The delivered app is older than the published version")
         if verify_only:
             print(f'Verified {variant["id"]} {receipt["version"]} ({receipt["versionCode"]}).')

@@ -27,8 +27,8 @@ def sdk_tool(name):
     return str(next(p / name for p in installed if (p / name).is_file()))
 
 
-def badging(apk):
-    result = subprocess.check_output([sdk_tool("aapt"), "dump", "badging", apk],
+def badging(apk, tool="aapt"):
+    result = subprocess.check_output([sdk_tool(tool), "dump", "badging", apk],
                                      text=True, errors="replace", stderr=subprocess.DEVNULL)
     line = next(line for line in result.splitlines() if line.startswith("package: "))
     fields = dict(re.findall(r"(\w+)='([^']*)'", line))

@@ -34,7 +34,7 @@ async function resolveReady(cfg) {
     try { state = JSON.parse(release.body); } catch (_) { /* An incomplete index cannot be ready. */ }
   }
   // CI resolves the newest completed private prebuilt before updating this index.
-  // A click consumes that fresh verified observation without private-repo lookups.
+  // Status reads only the index. Download checks for a newer completed module.
   const sha = state?.observed?.moduleSha;
   const module = { sha: COMMIT.test(sha || '') ? sha : null, prebuilt: COMMIT.test(sha || '') };
   return { ready: validatedReady(state, cfg), module, state };

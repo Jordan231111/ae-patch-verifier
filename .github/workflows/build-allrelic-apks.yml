@@ -84,6 +84,7 @@ jobs:
           source "$WORK/source/source.env"
           printf 'VERSION_CODE=%s\nVERSION_NAME=%s\nSOURCE_KIND=%s\n' "$VERSION_CODE" "$VERSION_NAME" "$SOURCE_KIND" >> "$GITHUB_ENV"
           echo "WORK=$WORK" >> "$GITHUB_ENV"
+          echo "MODULE_APK=$WORK/module/app-release.apk" >> "$GITHUB_ENV"
       - name: Load shared Android signing identity
         env:
           TEMPLATE_KS_BASE64: ${{ secrets.TEMPLATE_KS_BASE64 }}

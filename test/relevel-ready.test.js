@@ -29,7 +29,7 @@ test('stale or future observations cannot be advertised as current', () => {
   s.checkedAt = new Date(Date.now() + 3600000).toISOString();
   assert.equal(validatedReady(s, cfg), null);
 });
-test('web requests only consume the verified index without store scraping or private module access', async () => {
+test('status requests only consume the verified index without store scraping or private module access', async () => {
   const mod={exports:{}},paths=[];
   const dependencies={
     '../_shared/github.js':{githubJson:async(_,method,path)=>{paths.push(path);return {draft:false,body:JSON.stringify(state())};}}
@@ -41,10 +41,10 @@ test('web requests only consume the verified index without store scraping or pri
   assert.equal(result.ready.moduleSha,moduleInfo.sha);
   assert.deepEqual(paths,['/repos/owner/builder/releases/tags/relevel-ready']);
 });
-function handler(ready, request) {
+function handler(ready, request, latest = moduleInfo) {
   const mod = {exports:{}};
   const dependencies = { './_config.js': {relevelConfig:()=>cfg}, './_ready.js': {resolveReady:async()=>({ready})},
-    '../_shared/github.js': {githubRequest:request} };
+    '../_shared/github.js': {githubRequest:request, resolveModuleCommit:async () => latest} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../api/relevel/download.js'),'utf8'),{module:mod,require:id=>dependencies[id],URL,Date,Number,JSON});
   return mod.exports;
 }
@@ -64,6 +64,16 @@ test('changed and malformed download identities never negotiate a file',async()=
     const res=response();await run({method:'GET',url:'/api/relevel/download?id='+id},res);assert.equal(res.statusCode,status);
   }
   assert.equal(calls,0);
+});
+test('a new prebuilt blocks the prior verified file between timer checks', async () => {
+  const ready = state().ready;
+  for (const latest of [{ prebuilt: false }, { prebuilt: true, sha: 'b'.repeat(40) }]) {
+    const run = handler(ready, () => assert.fail('Old file must not be served'), latest);
+    const res = response();
+    await run({method:'GET',url:'/api/relevel/download?id=' + ready.cacheKey}, res);
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.headers.location, undefined);
+  }
 });
 test('nonredirect and insecure storage responses cannot be presented as a download',async()=>{
   for(const result of [{status:200,headers:{}},{status:302,headers:{location:'http://wrong.example/file'}}]){

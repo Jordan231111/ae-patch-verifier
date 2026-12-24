@@ -7,7 +7,8 @@ const { transferRecord } = require("../server/catalog/transfer");
 const variant = catalog.apps.find(app => app.id === "rustaxion").variants[0];
 const key = "b".repeat(64);
 const hash = "a".repeat(64);
-const raw = { ...variant, variant: variant.id, version: "2.0", versionCode: variant.versionCode + 1,
+const prebuilt = { prebuilt: true, sha: "c".repeat(40), assetDigest: "d".repeat(64) };
+const raw = { ...variant, variant: variant.id, version: "2.0", versionCode: 12, sizeBytes: 1234,
   requestKey: key, sha256: hash, runId: 10, artifactId: 21, expiresAt: "2099-01-01T00:00:00Z" };
 const ticket = { key, nonce: "1795127145798-1234abcd", time: Date.now(), version: raw.version, runId: 10, transfer: raw };
 const tag = `catalog-${variant.id}-${hash.slice(0, 20)}`;
@@ -97,10 +98,11 @@ test("a removed release no longer hides a working verified transfer", async t =>
   assert.equal((await call("download")).headers.location, signed);
 });
 
-test("an absent published file can be rebuilt for the same inputs", async t => {
+test("a missing file or a newer prebuilt triggers a build for the same game version", async t => {
   const source = { source: "google-play", versionName: raw.version, updatedAt: 123 };
   const play = require("../api/_shared/googleplay");
-  const inputs = require("../scripts/catalog/inputs.json");
+  let selected = prebuilt;
+  t.mock.method(github, "resolveModuleCommit", async () => selected);
   const { recipe } = require("../api/_shared/recipes");
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
@@ -121,7 +123,7 @@ test("an absent published file can be rebuilt for the same inputs", async t => {
   });
   delete require.cache[require.resolve("../server/catalog/requests")];
   const { build, identity } = require("../server/catalog/requests");
-  const requestKey = identity(variant, source, { sha: inputs.rustaxion.moduleSha256, recipe: recipe("rustaxion") });
+  const requestKey = identity(variant, source, { ...prebuilt, recipe: recipe("rustaxion") });
   readyRecord = { ...record, requestKey };
   const req = { method: "POST", url: "/api/catalog/build", headers: { "content-type": "application/json" }, body: { variant: variant.id } };
   async function request() {
@@ -136,6 +138,14 @@ test("an absent published file can be rebuilt for the same inputs", async t => {
   assert.equal((await request()).statusCode, 202);
   assert.equal(dispatched.key, requestKey);
   assert.equal(dispatched.previous, hash);
+  release = { draft: false, tag_name: tag, assets: [publishedAsset] };
+  for (selected of [{ ...prebuilt, sha: "e".repeat(40) }, { ...prebuilt, assetDigest: "f".repeat(64) }]) {
+    dispatched = null;
+    assert.equal((await request()).statusCode, 202);
+    assert.notEqual(dispatched.key, requestKey);
+    assert.equal(dispatched.module, selected.sha);
+    assert.equal(dispatched.moduleDigest, selected.assetDigest);
+  }
 });
 
 test("an upload can become readable on a later poll without trusting incomplete storage metadata", async t => {
@@ -153,6 +163,7 @@ test("an upload can become readable on a later poll without trusting incomplete 
 for (const sameEdition of [false, true]) {
   test(sameEdition ? "simultaneous visitors join the winning ticket" : "other editions can update Git without repeating store lookups", async t => {
     let lookups = 0, writes = 0, dispatches = 0, competing = null;
+    t.mock.method(github, "resolveModuleCommit", async () => prebuilt);
     const play = require("../api/_shared/googleplay");
     t.mock.method(play, "resolveBuildVersion", async () => {
       lookups++;

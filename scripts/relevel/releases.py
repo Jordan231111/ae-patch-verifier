@@ -58,16 +58,26 @@ def repository():
 def module_repo(): return os.environ.get('RELEVEL_MODULE_REPO', 'Jordan231111/ReLevel')
 
 
+def module_pages(path, size):
+    page = 1
+    while True:
+        items = api(path + (f'&page={page}' if page > 1 else ''), module=True)
+        yield from items
+        if len(items) < size: return
+        page += 1
+
+
 def latest_module():
     repo = module_repo()
-    commits = api(f'repos/{repo}/commits?sha=main&per_page=30', module=True)
-    releases = api(f'repos/{repo}/releases?per_page=100', module=True)
+    commits = module_pages(f'repos/{repo}/commits?sha=main&per_page=30', 30)
+    releases = module_pages(f'repos/{repo}/releases?per_page=100', 100)
     available = {r['tag_name'][7:]: r for r in releases if not r['draft']
                  and re.fullmatch(r'module-[a-f0-9]{40}', r['tag_name'])
                  and all(any(a['name'] == name and a['state'] == 'uploaded' and a['size'] > 0 for a in r['assets'])
                          for name in ('app-release.apk', 'module.json', 'SHA256SUMS'))}
-    for commit in commits:
-        if commit['sha'] in available: return commit['sha']
+    if available:
+        for commit in commits:
+            if commit['sha'] in available: return commit['sha']
     raise RuntimeError('No completed main module prebuilt is available')
 
 

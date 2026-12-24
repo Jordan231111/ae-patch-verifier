@@ -10,10 +10,12 @@ Run `npm run check` for the API contracts and test suites. Run `npm run build` t
 
 The app library shows the current version of each selected Android package. Concurrent lookups of the same package and locale share a request. Clicking Download always checks for changes, including when the page has been open across an update. Opening release details or sorting by Recent loads the verified bundle records on demand. A download request rechecks the publisher release and completed module build. An exact input match reuses its verified immutable download. Concurrent requests for the same edition share one build.
 
-- Grand Summoners JP uses the Japanese Play release of `jp.goodsmile.grandsummoners_android` and a precompiled private release of Grand Summoners Tools. The catalog locks the module tag, APK digest, version, and publisher certificate in `scripts/catalog/inputs.json`. When updating the module, publish its signed `app-release.apk` to the private repository at `module-<commit>` and update the pins alongside the catalog version. New game releases reuse that prebuilt automatically.
+Every on-demand edition resolves the newest commit on its configured branch with a published `module-<full commit SHA>` release, the requested APK and a SHA-256 digest. The commit and digest both participate in the download cache key. Publishing a signed module refreshes the next download even if the game version stays the same. A build that passes CI without publishing an APK does not change the download.
+
+- Grand Summoners JP uses the Japanese Play release of `jp.goodsmile.grandsummoners_android` and the signed native `app-release.apk` from Grand Summoners Tools.
 - Another Eden uses GPlayDL with the US account for Global and the Japanese account for Japan. Release and debug module editions are separate assets.
-- Epic Conquest 2 uses the latest completed module release from its configured branch. Rust Axion uses its reviewed pinned module. Both use the producer packaging tools pinned in `scripts/catalog/inputs.json`.
-- Wizardry Variants Daphne uses the signed Japanese Play ARM64 release and the pinned Daphne LSPosed module. The bundle stores the verified APKs directly to shorten packaging.
+- Epic Conquest 2 and Rust Axion use `app-release.apk`. Older Rust Axion releases also support `module.apk` under `workshop-input-<digest prefix>` when the release targets a full branch commit and the digest matches.
+- Wizardry Variants Daphne uses the signed Japanese Play ARM64 release and the newest completed `app-lsposed-release.apk`. The bundle stores the verified APKs directly to shorten packaging.
 - AllRelic uses the Japanese Play account. OnceWorld and the other US catalog games use the US account. Builds try the other configured account on availability errors and use APKPure only if Play cannot supply the requested APK set.
 - ReLevel uses its separate 15-minute background preparation flow.
 
@@ -23,7 +25,7 @@ The workflow verifies the complete publisher split set, selected module, signing
 
 After verification, a raw Actions artifact can start delivery while the job archives the same bytes as a permanent GitHub Release. The transfer receipt and permanent release publish concurrently so that retries on the temporary receipt do not delay the permanent file. The server checks the artifact's run, name, size, expiry and digest before using a signed storage URL. The server redirects downloads without buffering or recompressing them. If temporary delivery is unavailable, polling continues to the permanent release.
 
-The `workshop-ready` branch contains current receipts and request claims. `/api/catalog` merges valid receipts with supported edition metadata. Delivery confirms that the published asset still matches its receipt and can rebuild a missing file. Retired signing identities cannot be served as current downloads. `catalog.json` may omit a download until the edition has a valid production receipt.
+The `workshop-ready` branch contains current receipts and request claims. `/api/catalog` merges valid receipts with supported edition metadata. Delivery confirms that the published asset still matches its receipt and can rebuild a missing file. Retired signing identities cannot be served as current downloads. `catalog.json` contains only edition metadata and trusted signer identities. If both receipt sources are unavailable, the catalog omits file details.
 
 The on-demand cold-build target is **30 seconds from click to first bundle bytes**, with a 45-second ceiling. Queue time, source transfer, packaging, upload and first-byte latency must be measured separately. ReLevel is prepared on its own schedule.
 

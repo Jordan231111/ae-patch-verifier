@@ -10,6 +10,7 @@ const { recipe } = require("../../api/_shared/recipes");
 const branch = "workshop-ready";
 const pending = new Map();
 const polling = new Map();
+const moduleLookups = new Map();
 
 // No completed result survives an upstream update. Only concurrent readers share work.
 function inFlight(requests, key, load) {
@@ -75,19 +76,18 @@ async function version(req, res) {
 async function moduleFor(cfg, app, v) {
   const spec = inputs[app.id];
   const selectedRecipe = recipe(app.id);
-  if (spec && !spec.moduleRef) {
-    return { sha: spec.moduleSha256, recipe: selectedRecipe };
-  }
   let moduleConfig = app.id === "onceworld" ? onceworldModuleConfig(cfg)
     : app.id === "allrelic" ? allrelicModuleConfig(cfg) : cfg;
-  if (spec?.moduleRef) {
+  if (spec) {
     const [moduleOwner, moduleRepo] = spec.repository.split("/");
     moduleConfig = { ...cfg, moduleOwner, moduleRepo, moduleRef: spec.moduleRef };
   }
   const asset = spec?.moduleAsset || (app.id === "onceworld" ? "app-lsposed-release.apk" : `app-${v.flavor || "release"}.apk`);
-  const requireDigest = Boolean(spec?.moduleRef) || app.id === "anothereden";
-  const module = await resolveModuleCommit(moduleConfig, "main", { requireAsset: asset, requireDigest });
-  if (!module.prebuilt) throw new Error("The selected module build is not ready");
+  const module = await inFlight(moduleLookups, app.id + "/" + asset, () => resolveModuleCommit(moduleConfig, "main", {
+    requireAsset: asset, requireDigest: true, legacyAsset: spec?.legacyModuleAsset,
+    requiredFiles: app.id === "allrelic" ? ["build-info.json"] : []
+  }));
+  if (!module.prebuilt || !module.assetDigest) throw new Error("The selected module build is not ready");
   return { ...module, recipe: selectedRecipe };
 }
 
@@ -210,7 +210,7 @@ async function start(cfg, app, v) {
   ]);
   const records = files.data || {};
   const current = currentVariant(v, records);
-  if (!source.versionName || (source.versionCode && Number(source.versionCode) < current.versionCode)) {
+  if (!source.versionName || (source.versionCode && Number(source.versionCode) < (current.versionCode ?? 1))) {
     throw new Error("The original release could not be confirmed");
   }
   const key = identity(v, source, module, current.requestKey);
@@ -252,7 +252,8 @@ async function start(cfg, app, v) {
   const candidate = { app: app.id, variant: v.id, version: source.versionName, code: source.versionCode || null,
     source: source.source, module: module.sha, previous: records[v.id]?.sha256 || current.sha256 || null, key,
     ...(module.recipe && { recipe: module.recipe }),
-    ...(module.assetDigest && { moduleDigest: module.assetDigest }) };
+    moduleDigest: module.assetDigest,
+    ...(module.moduleTag && { moduleTag: module.moduleTag, moduleAsset: module.moduleAsset }) };
   try {
     const run = await githubJson(cfg, "POST", `${base}/actions/workflows/${workflow(cfg, app)}/dispatches`, {
       ref: cfg.githubRef, inputs: workflowInputs(app, v, candidate, module, nonce), return_run_details: true

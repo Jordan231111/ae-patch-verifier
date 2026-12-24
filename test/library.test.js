@@ -34,16 +34,15 @@ test("a Japanese edition uses the shared workflow and the precompiled module dig
   assert.equal(variant.region, "japan");
   assert.equal(variant.architecture, "arm64-v8a");
   assert.equal(variant.signer, inputs.sharedSigning.certificateSha256);
-  assert.equal(variant.moduleVersion, gs.moduleVersion);
-  assert.match(gs.moduleTag, /^module-[a-f0-9]{40}$/);
-  assert.match(gs.moduleSha256, /^[a-f0-9]{64}$/);
+  assert.equal(gs.moduleRef, "main");
   assert.equal(gs.moduleAsset, "app-release.apk");
-  const mod = { sha: gs.moduleSha256, recipe: recipe(app.id) };
+  const mod = { sha: "b".repeat(40), assetDigest: "c".repeat(64), recipe: recipe(app.id) };
   const source = { source: "google-play", versionName: "4.5.0", updatedAt: 1234 };
   const key = identity(variant, source, mod);
-  const candidate = { key, variant: variant.id, module: mod.sha };
+  const candidate = { key, variant: variant.id, module: mod.sha, moduleDigest: mod.assetDigest };
   assert.notEqual(key, identity(variant, { ...source, updatedAt: 1235 }, mod));
-  assert.notEqual(key, identity(variant, source, { ...mod, sha: "a".repeat(64) }));
+  assert.notEqual(key, identity(variant, source, { ...mod, sha: "a".repeat(40) }));
+  assert.notEqual(key, identity(variant, source, { ...mod, assetDigest: "a".repeat(64) }));
   assert.deepEqual(workflowInputs(app, variant, candidate, mod, "nonce"),
     { candidate: JSON.stringify(candidate), nonce: "nonce" });
 });

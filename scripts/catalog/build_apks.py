@@ -161,11 +161,11 @@ def build(args):
         if args.app == "allrelic":
             verify_allrelic_module(module)
         else:
-            # The private release is pinned to the reviewed, signed dual-ABI build.
-            pin = json.loads(Path(__file__).with_name("inputs.json").read_bytes())[args.app]
-            require(identity.get("versionName") == pin["moduleVersion"] and
-                    pin["moduleTag"] == f"module-{args.module_sha}" and sha256(module) == pin["moduleSha256"],
-                    "Private module release differs from its catalog pin")
+            require(sha256(module) == args.module_digest, "Module differs from the selected release")
+            with zipfile.ZipFile(module) as archive:
+                require(package_name in archive.read("META-INF/xposed/scope.list").decode().splitlines(),
+                        "Module does not support this host")
+                require("lib/arm64-v8a/libgrandsummoners.so" in archive.namelist(), "Missing native ARM64 module")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         prebuilt = pool.submit(verify_prebuilt)
@@ -243,6 +243,7 @@ def build(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", choices=HOSTS, default="allrelic")
+    parser.add_argument("--module-digest")
     parser.add_argument("--source-kind", choices=["google-play", "apkpure"], required=True)
     for name in ["source", "module", "patcher", "output", "sdk", "module-sha", "version-code", "version-name",
                  "source-cert", "module-cert"]:

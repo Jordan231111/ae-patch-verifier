@@ -49,6 +49,15 @@ class ReleaseStateTests(unittest.TestCase):
                 'ready':{**self.observed,'validated':True,'cacheKey':self.key,'sizeBytes':10,'releaseAssetId':3,
                          'certificateSha256': releases.CERT, 'recoveredTag':'relevel-inputs-'+'c'*64}}
 
+    def test_latest_prebuilt_follows_branch_across_commit_pages(self):
+        assets = [dict(name=name, state="uploaded", size=4)
+                  for name in ("app-release.apk", "module.json", "SHA256SUMS")]
+        release = dict(draft=False, tag_name="module-" + self.module, assets=assets)
+        with patch.object(releases, "api", side_effect=[
+                [release], [{"sha": "b" * 40}] * 30, [{"sha": self.module}]]) as api:
+            self.assertEqual(releases.latest_module(), self.module)
+            self.assertTrue(api.call_args.args[0].endswith("&page=2"))
+
     def test_unchanged_inputs_only_refresh_metadata(self):
         output, state = self.inspect(self.ready())
         self.assertEqual(output['changed'],'false')
