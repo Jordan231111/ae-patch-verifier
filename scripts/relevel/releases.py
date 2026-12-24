@@ -71,13 +71,19 @@ def latest_module():
     repo = module_repo()
     commits = module_pages(f'repos/{repo}/commits?sha=main&per_page=30', 30)
     releases = module_pages(f'repos/{repo}/releases?per_page=100', 100)
-    available = {r['tag_name'][7:]: r for r in releases if not r['draft']
-                 and re.fullmatch(r'module-[a-f0-9]{40}', r['tag_name'])
-                 and all(any(a['name'] == name and a['state'] == 'uploaded' and a['size'] > 0 for a in r['assets'])
-                         for name in ('app-release.apk', 'module.json', 'SHA256SUMS'))}
+    available = {}
+    for release in releases:
+        if release['draft'] or not re.fullmatch(r'module-[a-f0-9]{40}', release['tag_name']):
+            continue
+        assets = {a['name']: a for a in release['assets'] if a['state'] == 'uploaded' and a['size'] > 0}
+        if not {'app-release.apk', 'module.json', 'SHA256SUMS'} <= assets.keys():
+            continue
+        checksum = re.fullmatch(r'sha256:([a-f0-9]{64})', assets['app-release.apk'].get('digest') or '')
+        if checksum:
+            available[release['tag_name'][7:]] = checksum[1]
     if available:
         for commit in commits:
-            if commit['sha'] in available: return commit['sha']
+            if commit['sha'] in available: return commit['sha'], available[commit['sha']]
     raise RuntimeError('No completed main module prebuilt is available')
 
 
@@ -105,7 +111,24 @@ def observed(version, module):
     if version.get('package_name') != PACKAGE or not isinstance(code, int) or code < 1 \
             or not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]*', name):
         raise RuntimeError('Play version identity is invalid')
-    return {'versionCode': code, 'versionName': name, 'moduleSha': module}
+    sha, checksum = module
+    return {'versionCode': code, 'versionName': name, 'moduleSha': sha, 'moduleDigest': checksum}
+
+
+def matches_previous_bundle(ready, current):
+    """Keep an existing release URL only if its verified APK matches the new digest-aware index."""
+    legacy = {k: v for k, v in current.items() if k != 'moduleDigest'}
+    if ready.get('cacheKey') != build_key(legacy):
+        return False
+    if not ready.get('moduleDigest'):
+        tag = 'relevel-bundle-' + ready['cacheKey']
+        receipt = json.loads(subprocess.check_output([
+            'gh', 'release', 'download', tag, '--repo', repository(), '--pattern', 'bundle.json', '-O', '-']))
+        if (receipt['bundleSha256'] != ready['bundleSha256'] or receipt['moduleSourceSha'] != current['moduleSha']
+                or receipt['certificateSha256'] != CERT or not re.fullmatch(r'[a-f0-9]{64}', receipt['moduleSha256'])):
+            raise RuntimeError('The published build receipt differs from the verified index')
+        ready['moduleDigest'] = receipt['moduleSha256']
+    return ready['moduleDigest'] == current['moduleDigest']
 
 
 def emit(values):
@@ -127,10 +150,15 @@ def inspect(args):
     checked_at = now()
     last_check = previous.get('checkedAt')
     old = previous.get('ready', {})
-    same = old.get('validated') is True and old.get('cacheKey') == key and previous.get('state') == 'ready'
+    same = (old.get('validated') is True and previous.get('state') == 'ready'
+            and (old.get('cacheKey') == key or matches_previous_bundle(old, current))
+            and old.get('moduleDigest') == current['moduleDigest'])
     if same:
         asset = api(f'repos/{repository()}/releases/assets/{old["releaseAssetId"]}', missing=True)
-        same = bool(asset and asset['state'] == 'uploaded' and asset['size'] == old['sizeBytes'])
+        same = bool(asset and asset['state'] == 'uploaded' and asset['size'] == old['sizeBytes']
+                    and asset.get('digest') == 'sha256:' + old['bundleSha256'])
+        if same:
+            key = old['cacheKey']
     attempts = previous.get('attemptCount', 0) if previous.get('attemptKey') == key else 0
     blocked = not args.force and not same and (
         (previous.get('state') == 'requires_review' and previous.get('failedKey') == key)
@@ -201,6 +229,7 @@ def publish(args):
         or report.get('ok') is not True or report.get('home_resume') is not True or report.get('runtime') != 'redroid'
         or metadata['certificateSha256'] != CERT or metadata['packageName'] != PACKAGE
         or metadata['moduleSourceSha'] != plan['observed']['moduleSha']
+        or metadata['moduleSha256'] != plan['observed']['moduleDigest']
         or metadata['versionCode'] != plan['observed']['versionCode'] or metadata['versionName'] != plan['observed']['versionName']):
         raise RuntimeError('Candidate metadata and runtime validation do not agree')
     if observed(json.loads(args.version.read_text()), latest_module()) != plan['observed']:

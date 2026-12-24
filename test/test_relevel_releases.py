@@ -21,7 +21,8 @@ class ReleaseStateTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.version = {'package_name': releases.PACKAGE, 'version_code': 44, 'version_name': '1.1.3'}
         self.module = 'a' * 40
-        self.observed = releases.observed(self.version, self.module)
+        self.module_digest = '1' * 64
+        self.observed = releases.observed(self.version, (self.module, self.module_digest))
         self.key = releases.build_key(self.observed)
         self.version_path = self.root / 'version.json'
         self.version_path.write_text(json.dumps(self.version))
@@ -35,10 +36,10 @@ class ReleaseStateTests(unittest.TestCase):
         self.args.force = force
         def api(path, **kwargs):
             if path == 'repos/owner/public': return {'private':False}
-            if '/releases/assets/' in path: return {'state':'uploaded','size':10}
+            if '/releases/assets/' in path: return {'state':'uploaded','size':10,'digest':'sha256:' + '2'*64}
             if '/releases/tags/relevel-inputs-' in path: return {'assets':[{'name':'recovered.tar','state':'uploaded'}]}
             raise AssertionError(path)
-        with patch.object(releases,'api',side_effect=api), patch.object(releases,'latest_module',return_value=self.module), \
+        with patch.object(releases,'api',side_effect=api), patch.object(releases,'latest_module',return_value=(self.module, self.module_digest)), \
              patch.object(releases,'index',return_value=(None,deepcopy(state))), patch.object(releases,'write_index') as write, \
              patch.object(releases,'emit') as emit:
             releases.inspect(self.args)
@@ -46,16 +47,16 @@ class ReleaseStateTests(unittest.TestCase):
 
     def ready(self):
         return {'schema':1,'packageName':releases.PACKAGE,'state':'ready','observed':self.observed,
-                'ready':{**self.observed,'validated':True,'cacheKey':self.key,'sizeBytes':10,'releaseAssetId':3,
+                'ready':{**self.observed,'validated':True,'cacheKey':self.key,'sizeBytes':10,'releaseAssetId':3,'bundleSha256':'2'*64,
                          'certificateSha256': releases.CERT, 'recoveredTag':'relevel-inputs-'+'c'*64}}
 
     def test_latest_prebuilt_follows_branch_across_commit_pages(self):
-        assets = [dict(name=name, state="uploaded", size=4)
+        assets = [dict(name=name, state="uploaded", size=4, digest="sha256:" + self.module_digest)
                   for name in ("app-release.apk", "module.json", "SHA256SUMS")]
         release = dict(draft=False, tag_name="module-" + self.module, assets=assets)
         with patch.object(releases, "api", side_effect=[
                 [release], [{"sha": "b" * 40}] * 30, [{"sha": self.module}]]) as api:
-            self.assertEqual(releases.latest_module(), self.module)
+            self.assertEqual(releases.latest_module(), (self.module, self.module_digest))
             self.assertTrue(api.call_args.args[0].endswith("&page=2"))
 
     def test_unchanged_inputs_only_refresh_metadata(self):
@@ -63,6 +64,33 @@ class ReleaseStateTests(unittest.TestCase):
         self.assertEqual(output['changed'],'false')
         self.assertEqual(state['state'],'ready')
         self.assertIn('checkedAt',state)
+
+    def test_replaced_apk_on_the_same_commit_needs_a_new_bundle(self):
+        old = self.ready()
+        self.module_digest = '3' * 64
+        output, state = self.inspect(old)
+        self.assertEqual(output['changed'], 'true')
+        self.assertNotEqual(output['cache_key'], old['ready']['cacheKey'])
+        self.assertEqual(state['observed']['moduleDigest'], self.module_digest)
+
+    def test_previous_release_uses_its_own_verified_digest_and_keeps_its_url(self):
+        old = self.ready()
+        del old['observed']['moduleDigest'], old['ready']['moduleDigest']
+        old['ready']['cacheKey'] = releases.build_key(old['observed'])
+        receipt = dict(moduleSourceSha=self.module, moduleSha256=self.module_digest,
+                       bundleSha256=old['ready']['bundleSha256'], certificateSha256=releases.CERT)
+        with patch.object(releases.subprocess, 'check_output', return_value=json.dumps(receipt)) as fetch:
+            output, state = self.inspect(old)
+            self.assertEqual(output['changed'], 'false')
+            self.assertEqual(output['cache_key'], old['ready']['cacheKey'])
+            self.assertEqual(state['ready']['moduleDigest'], self.module_digest)
+            self.assertEqual(self.inspect(state)[0]['changed'], 'false')
+            self.module_digest = '4' * 64
+            self.assertEqual(self.inspect(state)[0]['changed'], 'true')
+            fetch.assert_called_once()
+        with patch.object(releases.subprocess, 'check_output', return_value=json.dumps(dict(receipt, bundleSha256='5'*64))):
+            with self.assertRaisesRegex(RuntimeError, 'build receipt'):
+                self.inspect(old)
 
     def test_signing_identity_change_rebuilds_without_reusing_the_previous_host(self):
         old = self.ready()
@@ -159,11 +187,12 @@ class ReleaseStateTests(unittest.TestCase):
         checksum = releases.file_digest(bundle)
         self.plan.write_text(json.dumps({'observed':self.observed,'cacheKey':self.key}))
         metadata = {'bundleSha256':checksum,'certificateSha256':releases.CERT,'packageName':releases.PACKAGE,
-                    'moduleSourceSha':self.module,'versionCode':44,'versionName':'1.1.3'}
+                    'moduleSourceSha':self.module,'moduleSha256':self.module_digest,'versionCode':44,'versionName':'1.1.3'}
         report = {'bundle_sha256':checksum,'ok':True,'home_resume':True,'runtime':'redroid'}
         args = argparse.Namespace(plan=self.plan,bundle=bundle,metadata=self.root/'bundle.json',report=self.root/'report.json',version=self.version_path,recovered=None)
         for changed in [('report','home_resume',False),('report','bundle_sha256','f'*64),
-                        ('metadata','moduleSourceSha','f'*40),('metadata','certificateSha256','f'*64)]:
+                        ('metadata','moduleSourceSha','f'*40),('metadata','moduleSha256','f'*64),
+                        ('metadata','certificateSha256','f'*64)]:
             current = {'report':deepcopy(report),'metadata':deepcopy(metadata)}
             current[changed[0]][changed[1]] = changed[2]
             args.metadata.write_text(json.dumps(current['metadata']))
