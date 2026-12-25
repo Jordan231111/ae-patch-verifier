@@ -19,6 +19,7 @@ import urllib.request
 from bundle import badging, certificate, digest, verify_bundle
 from publish import bundle_name, delivery_dir, has_published_asset, ready_file
 from ae_inputs import verify_bundle_inputs
+import module_engine
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +40,38 @@ def download_original(package, target, root, locale="en-US"):
                     "--apkpure-fallback", "--fast-transfer", "--output", folder], check=True, timeout=690,
                    env=child_env("GPLAYDL_API_KEY", "GPLAYDL_GLOBAL_EMAIL", "GPLAYDL_JP_EMAIL", "PLAY_EMAIL"))
     return folder
+
+
+def original_for_module(package, target, root, locale):
+    cache = os.environ.get("VERIFIED_SOURCE_DIR")
+    if cache and os.environ.get("SOURCE_CACHE_HIT") == "true":
+        folder = Path(cache)
+        # Recheck each restored APK and its publisher in build_apks, just as on a cache miss.
+        if folder.is_symlink() or any(p.is_symlink() for p in folder.iterdir()):
+            raise ValueError("Invalid source cache layout")
+        print("Reusing publisher APKs for verification.", flush=True)
+        return folder
+    return download_original(package, target, root, locale)
+
+
+def cache_originals(source, manifest, kind):
+    cache = os.environ.get("VERIFIED_SOURCE_DIR")
+    if not cache or os.environ.get("SOURCE_CACHE_HIT") == "true":
+        return
+    # Store only the validated, public APKs and their minimal manifest. Never cache the
+    # working directory, service responses, signed URLs, private tools or signing data.
+    folder = Path(cache)
+    folder.mkdir(parents=True, exist_ok=True)
+    public = {k: manifest[k] for k in ("package_name", "version_code", "version_name")}
+    public["split_apks"] = []
+    for split in manifest["split_apks"]:
+        name = split["file"]
+        if not re.fullmatch(r"[A-Za-z0-9._-]+\.apk", name) or (source / name).is_symlink():
+            raise ValueError("Invalid source cache member")
+        public["split_apks"].append({"id": split["id"], "file": name})
+        shutil.copyfile(source / name, folder / name)
+    (folder / "manifest.json").write_text(json.dumps(public))
+    (folder / "source.env").write_text(f"SOURCE_KIND={kind}\n")
 
 
 def private_file(args, env, dest, expected):
@@ -124,26 +157,31 @@ def module_version(module):
     return version
 
 
-def build_grand_summoners(target, variant, root, output, identity):
-    spec = INPUTS["grandsummoners"]
+def build_described_module(target, variant, root, output, identity):
+    spec = INPUTS[target["app"]]
+    engine = module_engine.profile(spec)
     sha, checksum, tag, asset = module_release(target, spec)
     patcher = INPUTS["anotherEdenPatcher"]
-    recipe = "/".join((patcher["sha256"], INPUTS["sharedSigning"]["certificateSha256"],
-                       spec["packager"]["commit"], spec["companion"]["sha256"]))
+    recipe = module_engine.recipe(spec)
     if target.get("recipe") != recipe:
         raise ValueError("The requested module or signing recipe changed")
     module = root / "app-release.apk"
     started = time.monotonic()
     env = {**child_env(), "GH_TOKEN": os.environ["MODULE_READ_TOKEN"]}
     with ThreadPoolExecutor(max_workers=6) as pool:
-        original = pool.submit(download_original, variant["packageName"], target, root, "ja-JP")
-        companion = pool.submit(download_companion, root / "companion.apk", spec["companion"])
+        locale = "ja-JP" if variant.get("region") == "japan" else "en-US"
+        original = pool.submit(original_for_module, variant["packageName"], target, root, locale)
+        companion = pool.submit(download_companion, root / "companion.apk", engine["companion"])
         prebuilt = pool.submit(private_file, ["release", "download", tag, "-R", spec["repository"],
                                               "-p", asset, "-O", "-"], env, module, checksum)
-        for download in queue_tools(pool, spec["packager"], env, root / "tools"):
+        downloads = queue_tools(pool, engine["packager"], env, root / "tools")
+        prebuilt.result()
+        reading = time.monotonic()
+        requirements, requirements_digest = module_engine.requirements(module, spec, variant)
+        print(f"Module requirements read in {(time.monotonic() - reading) * 1000:.2f} ms.", flush=True)
+        for download in downloads:
             download.result()
         stage_patcher(root)
-        prebuilt.result()
         companion_args = companion.result()
         source = original.result()
     manifest = json.loads((source / "manifest.json").read_bytes())
@@ -157,7 +195,8 @@ def build_grand_summoners(target, variant, root, output, identity):
     # The pinned producer also checks its local distribution certificate file.
     (root / "gradle").mkdir()
     (root / "gradle/signing-certificate.sha256").write_text(signing["TEMPLATE_CERT_SHA256"] + "\n")
-    subprocess.run([sys.executable, ROOT / "scripts/catalog/build_apks.py", "--app", "grandsummoners",
+    subprocess.run([sys.executable, ROOT / "scripts/catalog/build_apks.py", "--app", target["app"],
+                    "--variant", variant["id"],
                     "--source", source, "--source-kind", kind, "--module", module, "--module-sha", sha,
                     "--module-digest", checksum, *companion_args,
                     "--patcher", ROOT / patcher["file"], "--output", output,
@@ -166,13 +205,15 @@ def build_grand_summoners(target, variant, root, output, identity):
                     "--source-cert", spec["sourceSigner"], "--module-cert", signing["TEMPLATE_CERT_SHA256"]],
                    check=True, env=signing, timeout=480)
     print(f"Signed bundle produced in {time.monotonic() - prepared:.2f}s.", flush=True)
+    cache_originals(source, manifest, kind)
     return {"moduleDigest": checksum, "moduleSha": sha, "moduleVersion": module_version(module),
-            "recipe": recipe, "loaderBuild": patcher["build"], "companionDigest": spec["companion"]["sha256"]}
+            "recipe": recipe, "loaderBuild": patcher["build"], "companionDigest": engine["companion"]["sha256"],
+            "requirementsDigest": requirements_digest, "packagingSchema": requirements["schema"]}
 
 
 def build_private(target, variant, root, output, identity):
-    if target["app"] == "grandsummoners":
-        return build_grand_summoners(target, variant, root, output, identity)
+    if INPUTS[target["app"]].get("engine"):
+        return build_described_module(target, variant, root, output, identity)
     started = time.monotonic()
     spec = INPUTS[target["app"]]
     module_sha, module_digest, module_tag, module_asset = module_release(target, spec)

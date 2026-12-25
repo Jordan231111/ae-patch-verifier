@@ -7,6 +7,8 @@ import json
 import os
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import module_engine
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from shared_signing import signing_environment
 import re
@@ -15,14 +17,10 @@ import subprocess
 import tempfile
 import zipfile
 
-# Each host has its own module and native engine. Never take these values from a dispatch.
-HOSTS = {
-    "allrelic": ("com.AllRelic", "com.arkit.core", "libil2cpp.so"),
-    "grandsummoners": ("jp.goodsmile.grandsummoners_android", "com.jordan.grandsummoners", "libcocos2dcpp.so"),
-}
-PACKAGE, MODULE, _ = HOSTS["allrelic"]
-PATCHER_SHA256 = "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165"
-GS_INPUTS = json.loads(Path(__file__).with_name("inputs.json").read_bytes())["grandsummoners"]
+# AllRelic uses the original adapter until its first self-describing release.
+PACKAGE, MODULE = "com.AllRelic", "com.arkit.core"
+PATCHER_SHA256 = module_engine.INPUTS["anotherEdenPatcher"]["sha256"]
+DESCRIBED = [name for name, spec in module_engine.INPUTS.items() if isinstance(spec, dict) and spec.get("engine")]
 
 
 def require(condition, message):
@@ -118,16 +116,17 @@ def verify_embedded(base, source_base, module, module_id):
                         f"Embedded input changed: {entry}")
 
 
-def prepare_grand_summoners_base(module, original, companion, dest, work, host_certificate):
+def prepare_microg_base(spec, module, original, companion, dest, work, host_certificate):
     # Keep the host-specific sign-in contract in the module's reviewed producer.
     # It verifies the final manifest, loader, embedded original and module before
     # returning the signed base. Re-aligning it here would break shared ZIP entries.
-    selected = GS_INPUTS["companion"]
+    engine = module_engine.profile(spec)
+    selected = engine["companion"]
     require(companion and companion.is_file() and sha256(companion) == selected["sha256"],
-            "Missing or changed Grand Summoners companion")
+            "Missing or changed MicroG companion")
     tools = module.parent / "tools"
-    for name, fingerprint in GS_INPUTS["packager"]["files"].items():
-        require(sha256(tools / name) == fingerprint, "Grand Summoners producer checksum mismatch")
+    for name, fingerprint in engine["packager"]["files"].items():
+        require(sha256(tools / name) == fingerprint, "Host producer checksum mismatch")
     archive, receipt = work / "host.apks", work / "host.json"
     run(sys.executable, tools / "package-lspatch.py", "--module", module, "--google-companion", companion,
         "--output", archive, "--receipt", receipt, original)
@@ -140,17 +139,27 @@ def prepare_grand_summoners_base(module, original, companion, dest, work, host_c
             and auth.get("provider") == selected["package"]
             and auth.get("companion_sha256") == selected["sha256"]
             and auth.get("companion_certificate_sha256") == host_certificate
-            and auth.get("publisher_certificate_sha256") == GS_INPUTS["sourceSigner"],
-            "Grand Summoners authentication receipt mismatch")
+            and auth.get("publisher_certificate_sha256") == spec["sourceSigner"],
+            "MicroG authentication receipt mismatch")
     with zipfile.ZipFile(archive) as bundle:
         require(len(bundle.namelist()) == 1 and bundle.namelist()[0].endswith(".apk"),
-                "Expected one prepared Grand Summoners base")
+                "Expected one prepared host base")
         with bundle.open(bundle.namelist()[0]) as src, dest.open("xb") as output:
             shutil.copyfileobj(src, output)
 
 
 def build(args):
-    package_name, module_id, library = HOSTS[args.app]
+    spec = module_engine.INPUTS.get(args.app, {})
+    if args.app == "allrelic":
+        package_name, module_id, library = PACKAGE, MODULE, "libil2cpp.so"
+    else:
+        catalog = json.loads((Path(__file__).resolve().parents[2] / "catalog.json").read_bytes())
+        app = next(a for a in catalog["apps"] if a["id"] == args.app)
+        variant = next(v for v in app["variants"] if v["id"] == args.variant)
+        require(sha256(args.module) == args.module_digest, "Module differs from the selected release")
+        require(args.source_cert == spec["sourceSigner"], "Publisher differs from the catalog")
+        contract, descriptor_sha = module_engine.requirements(args.module, spec, variant)
+        package_name, module_id, library = contract["target"], contract["module"], contract["native"]["host"]
     signing = signing_environment()
     os.environ.update({name: value for name, value in signing.items() if name.startswith("TEMPLATE_")})
     host_certificate = signing["TEMPLATE_CERT_SHA256"]
@@ -192,11 +201,10 @@ def build(args):
         if args.app == "allrelic":
             verify_allrelic_module(module)
         else:
-            require(sha256(module) == args.module_digest, "Module differs from the selected release")
             with zipfile.ZipFile(module) as archive:
                 require(package_name in archive.read("META-INF/xposed/scope.list").decode().splitlines(),
                         "Module does not support this host")
-                require("lib/arm64-v8a/libgrandsummoners.so" in archive.namelist(), "Missing native ARM64 module")
+                require("lib/arm64-v8a/" + contract["native"]["module"] in archive.namelist(), "Missing native ARM64 module")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         prebuilt = pool.submit(verify_prebuilt)
@@ -214,9 +222,8 @@ def build(args):
         normalized.pop("icon", None)
 
         def patch_and_sign(split, name, original):
-            if split["id"] == "base" and args.app == "grandsummoners":
-                prepare_grand_summoners_base(module, original, args.google_companion,
-                                             bundle / name, work, host_certificate)
+            if split["id"] == "base" and args.app in DESCRIBED:
+                prepare_microg_base(spec, module, original, args.google_companion, bundle / name, work, host_certificate)
                 return
             if split["id"] == "base":
                 run("java", "-cp", patcher, Path(__file__).resolve().parents[1] / "RunLspatch.java", patcher, key,
@@ -267,8 +274,9 @@ def build(args):
                 "sourceCertSha256": args.source_cert, "hostCertSha256": host_certificate,
                 "lspatchSha256": PATCHER_SHA256, "api": 102, "runtimeValidated": False,
                 "apks": {p.name: sha256(p) for p in sorted(bundle.glob("*.apk"))}}
-        if args.app == "grandsummoners":
-            info["companionSha256"] = sha256(args.google_companion)
+        if args.app in DESCRIBED:
+            info.update(companionSha256=sha256(args.google_companion), packagingSchema=contract["schema"],
+                        requirementsDigest=descriptor_sha, recipe=module_engine.recipe(spec))
         (bundle / "build-info.json").write_text(json.dumps(info, indent=2) + "\n")
         pending = work / "download.apks"
         with zipfile.ZipFile(pending, "w", compression=zipfile.ZIP_STORED) as archive:
@@ -282,7 +290,8 @@ def build(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app", choices=HOSTS, default="allrelic")
+    parser.add_argument("--app", choices=["allrelic", *DESCRIBED], default="allrelic")
+    parser.add_argument("--variant")
     parser.add_argument("--module-digest")
     parser.add_argument("--google-companion", type=Path)
     parser.add_argument("--source-kind", choices=["google-play", "apkpure"], required=True)

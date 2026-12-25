@@ -91,7 +91,19 @@ async function moduleFor(cfg, app, v) {
   return { ...module, recipe: selectedRecipe };
 }
 
+function sourceIdentity(v, source) {
+  const fields = [v.id, v.packageName, v.region, v.architecture, source.source, source.versionName,
+    source.versionCode || null, source.versionCode ? null : source.updatedAt || null, inputs.playClientLock];
+  return crypto.createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+}
+
 function identity(v, source, module, currentKey) {
+  if (module.recipe?.startsWith("v1/") && module.assetDigest) {
+    // The signed APK digest also covers its requirements. A new tag alone is not a change.
+    return crypto.createHash("sha256").update(JSON.stringify([
+      sourceIdentity(v, source), module.assetDigest, module.recipe
+    ])).digest("hex");
+  }
   // Play only exposes the version name and update timestamp in its public listing.
   // The packaging workflow then checks the delivered code and signer.
   const fields = [
@@ -204,12 +216,29 @@ async function joinRequest(cfg, app, variant, key, ticket) {
   return publishedReady(cfg, current, key);
 }
 
-async function start(cfg, app, v) {
+async function prepared(cfg, v) {
+  // Downloads never dispatch a build. Only publish.py writes verified immutable receipts.
+  const current = currentVariant(v, (await readFile(cfg, "ready.json")).data);
+  const hex = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+  if (!current.downloadUrl || !hex(current.moduleDigest) || !hex(current.companionDigest) || !hex(current.requestKey)
+      || (current.packagingSchema !== undefined && (current.packagingSchema !== 1 || !hex(current.requirementsDigest)))) {
+    return { status: "changed", variant: v.id, message: "A verified download is not yet available." };
+  }
+  return ready(current);
+}
+
+async function start(cfg, app, v, expectedModule) {
   const [source, module, files] = await Promise.all([
     resolveBuildVersion(v.packageName, listingLocale(v)), moduleFor(cfg, app, v), readFile(cfg, "ready.json")
   ]);
   const records = files.data || {};
   const current = currentVariant(v, records);
+  if (expectedModule && module.sha !== expectedModule) {
+    return { status: "changed", variant: v.id, message: "The requested module is not the current release." };
+  }
+  if (inputs[app.id]?.engine && source.versionName === "unknown") {
+    throw new Error("Cannot prebuild from an unresolved store listing");
+  }
   if (!source.versionName || (source.versionCode && Number(source.versionCode) < (current.versionCode ?? 1))) {
     throw new Error("The original release could not be confirmed");
   }
@@ -251,6 +280,7 @@ async function start(cfg, app, v) {
   }
   const candidate = { app: app.id, variant: v.id, version: source.versionName, code: source.versionCode || null,
     source: source.source, module: module.sha, previous: records[v.id]?.sha256 || current.sha256 || null, key,
+    ...(inputs[app.id]?.engine && { sourceKey: sourceIdentity(v, source) }),
     ...(module.recipe && { recipe: module.recipe }),
     moduleDigest: module.assetDigest,
     ...(module.moduleTag && { moduleTag: module.moduleTag, moduleAsset: module.moduleAsset }) };
@@ -301,27 +331,33 @@ function handler(action) {
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.setHeader("cache-control", "no-store");
     const send = (status, data) => { res.statusCode = status; res.end(JSON.stringify(data)); };
-    const method = action === "build" ? "POST" : "GET";
+    const post = action === "build" || action === "prepare";
+    const method = post ? "POST" : "GET";
     if (req.method !== method && !(action === "download" && req.method === "HEAD")) {
       res.setHeader("allow", action === "download" ? "GET, HEAD" : method);
       return send(405, { message: "Method not allowed" });
     }
     const url = new URL(req.url, "https://localhost");
     let body = {};
-    if (action === "build") {
+    if (post) {
       if (!/^application\/json(?:;|$)/i.test(req.headers?.["content-type"] || "")) return send(415, { message: "Expected JSON" });
       try { body = typeof req.body === "string" ? JSON.parse(req.body) : req.body; }
       catch { return send(400, { message: "Invalid JSON" }); }
     }
-    const item = entry(action === "build" ? body?.variant : url.searchParams.get("variant"));
+    const item = entry(post ? body?.variant : url.searchParams.get("variant"));
     const key = url.searchParams.get("key");
     const sha256 = url.searchParams.get("sha256");
-    if (!item || (action !== "build" && !/^[a-f0-9]{64}$/.test(key || ""))
+    if (!item || (!post && !/^[a-f0-9]{64}$/.test(key || ""))
+        || (action === "prepare" && (!inputs[item.app.id]?.engine ||
+            (body.module !== undefined && !/^[a-f0-9]{40}$/.test(body.module))))
         || (action === "download" && !/^[a-f0-9]{64}$/.test(sha256 || ""))) {
       return send(400, { message: "Invalid download request" });
     }
     try {
       const { app, variant } = item;
+      if (action === "prepare" && body.recipe !== undefined && body.recipe !== recipe(app.id)) {
+        return send(409, { status: "changed", variant: variant.id });
+      }
       if (action === "download") {
         const location = await download(config(), variant, key, sha256);
         if (!location) return send(409, { message: "This edition changed or is being prepared. Check the catalog again." });
@@ -333,8 +369,11 @@ function handler(action) {
       if (action === "status") {
         result = await inFlight(polling, variant.id + "/" + key, () => poll(config(), app, variant, key));
         if (result.status === "preparing") res.setHeader("vercel-cdn-cache-control", "public, s-maxage=1");
+      } else if (action === "build" && inputs[app.id]?.engine) {
+        result = await inFlight(pending, "ready/" + variant.id, () => prepared(config(), variant));
       } else {
-        result = await inFlight(pending, variant.id, () => start(config(), app, variant));
+        const expected = action === "prepare" ? body.module : undefined;
+        result = await inFlight(pending, variant.id + "/" + (expected || ""), () => start(config(), app, variant, expected));
       }
       if (result.status === "changed") return send(409, result);
       return send(result.status === "preparing" ? 202 : 200, result);
@@ -345,4 +384,5 @@ function handler(action) {
   };
 }
 
-module.exports = { version, build: handler("build"), status: handler("status"), download: handler("download"), entry, identity, workflowInputs };
+module.exports = { version, build: handler("build"), prepare: handler("prepare"), status: handler("status"),
+  download: handler("download"), entry, identity, sourceIdentity, workflowInputs };

@@ -98,6 +98,29 @@ test("a removed release no longer hides a working verified transfer", async t =>
   assert.equal((await call("download")).headers.location, signed);
 });
 
+test("prebuilt downloads do not call Play, resolve a module or dispatch CI", async t => {
+  const target = catalog.apps.find(a => a.id === "grandsummoners").variants[0];
+  const { state } = setup(t);
+  const { build } = require("../server/catalog/requests");
+  const ask = async () => {
+    const res = { setHeader() {}, end(body) { this.body = JSON.parse(body); } };
+    await build({ method: "POST", url: "/api/catalog/build", headers: { "content-type": "application/json" },
+      body: { variant: target.id } }, res);
+    return res;
+  };
+  assert.equal((await ask()).statusCode, 409);
+  const downloadUrl = `https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-${target.id}-${hash.slice(0, 20)}/${target.id}-2.0.apks`;
+  state.records[target.id] = { ...record, ...target, moduleDigest: hash, companionDigest: hash,
+    packagingSchema: 1, requirementsDigest: hash, downloadUrl };
+  const responses = await Promise.all([ask(), ask()]);
+  for (const response of responses) {
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.downloadUrl, downloadUrl);
+  }
+  delete state.records[target.id].requirementsDigest;
+  assert.equal((await ask()).statusCode, 409);
+});
+
 test("a missing file or a newer prebuilt triggers a build for the same game version", async t => {
   const source = { source: "google-play", versionName: raw.version, updatedAt: 123 };
   const play = require("../api/_shared/googleplay");

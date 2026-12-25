@@ -82,23 +82,31 @@
     "repository": "Jordan231111/grand-summoners-lsposed",
     "moduleRef": "main",
     "moduleAsset": "app-release.apk",
-    "companion": {
-      "url": "https://github.com/Jordan231111/MicroG-RE/releases/download/7.6.4/microg-7.6.4-icon-arm64-v8a.apk",
-      "sha256": "a074e6b149806863b704f4aedd942b66308258dfff0dec05d0a0ef746208e08d",
-      "package": "app.revanced.android.gms"
-    },
-    "packager": {
-      "repository": "Jordan231111/grand-summoners-lsposed",
-      "commit": "a11accec7c7d83cb9040e83d17f675936fd1d4f3",
-      "files": {
-        "package-lspatch.py": "21d4f7bf28777762ddefc8722dc377b00a25616f54f187cc7b7c965f963132ef",
-        "download-lspatch.sh": "5d4b00b6e262d18b6fc3b13a1b3c0d963fa764ac6553c8e2bc52d4a3a464447c",
-        "RunLspatch.java": "069d4b389aa011247a8ceef7b6ad2c781b457dcd218070f1188420fbe6969214",
-        "shared_signing.py": "624aafb0a7cbf391f5905b32af651fbbdcdb905d0e4e693116b538247ac90304",
-        "PrepareGoogleAuth.java": "98f737667be0cd53b053f93eca6a2fd761c875e2f9cfe13079c5854f8d19524b",
-        "RepackLspatch.java": "a66b6b3a8454608eb65d24a53d5110b2709635b1d3981863240c4442b2d80ce0"
-      }
-    },
+    "modulePackage": "com.jordan.grandsummoners",
+    "engine": "microg-sign-in-v1",
     "sourceSigner": "75024b5049691f19a01510b7fe2f3b4b76ca7afae2a6712c119dd51c46b64850"
+  },
+  "moduleEngines": {
+    "microg-sign-in-v1": {
+      "revision": 1,
+      "companion": {
+        "compatibility": 1,
+        "url": "https://github.com/Jordan231111/MicroG-RE/releases/download/7.6.4/microg-7.6.4-icon-arm64-v8a.apk",
+        "sha256": "a074e6b149806863b704f4aedd942b66308258dfff0dec05d0a0ef746208e08d",
+        "package": "app.revanced.android.gms"
+      },
+      "packager": {
+        "repository": "Jordan231111/grand-summoners-lsposed",
+        "commit": "a11accec7c7d83cb9040e83d17f675936fd1d4f3",
+        "files": {
+          "package-lspatch.py": "21d4f7bf28777762ddefc8722dc377b00a25616f54f187cc7b7c965f963132ef",
+          "download-lspatch.sh": "5d4b00b6e262d18b6fc3b13a1b3c0d963fa764ac6553c8e2bc52d4a3a464447c",
+          "RunLspatch.java": "069d4b389aa011247a8ceef7b6ad2c781b457dcd218070f1188420fbe6969214",
+          "shared_signing.py": "624aafb0a7cbf391f5905b32af651fbbdcdb905d0e4e693116b538247ac90304",
+          "PrepareGoogleAuth.java": "98f737667be0cd53b053f93eca6a2fd761c875e2f9cfe13079c5854f8d19524b",
+          "RepackLspatch.java": "a66b6b3a8454608eb65d24a53d5110b2709635b1d3981863240c4442b2d80ce0"
+        }
+      }
+    }
   }
 }

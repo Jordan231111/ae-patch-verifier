@@ -25,7 +25,8 @@ function mergeReady(seed, records) {
       if (next.downloadUrl !== expected) return variant;
       const { version, versionCode, sizeBytes, sha256, updatedAt, downloadUrl } = next;
       const merged = { ...variant, version, versionCode, sizeBytes, sha256, updatedAt, downloadUrl };
-      for (const field of ["moduleVersion", "moduleSha", "moduleDigest", "requestKey", "recipe", "companionDigest", "loaderBuild"]) {
+      for (const field of ["moduleVersion", "moduleSha", "moduleDigest", "requestKey", "recipe",
+                           "companionDigest", "loaderBuild", "requirementsDigest", "packagingSchema"]) {
         if (next[field]) merged[field] = next[field];
         else delete merged[field];
       }

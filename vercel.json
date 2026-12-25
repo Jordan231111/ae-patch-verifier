@@ -57,6 +57,10 @@
       "destination": "/api/workshop?game=catalog&action=download"
     },
     {
+      "source": "/api/catalog/prepare",
+      "destination": "/api/workshop?game=catalog&action=prepare"
+    },
+    {
       "source": "/api/catalog/build",
       "destination": "/api/workshop?game=catalog&action=build"
     },

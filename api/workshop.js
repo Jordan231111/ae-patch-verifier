@@ -4,6 +4,7 @@ const handlers = Object.freeze({
   "catalog/index": require("../server/catalog/index.js"),
   "catalog/version": require("../server/catalog/requests.js").version,
   "catalog/build": require("../server/catalog/requests.js").build,
+  "catalog/prepare": require("../server/catalog/requests.js").prepare,
   "catalog/status": require("../server/catalog/requests.js").status,
   "catalog/download": require("../server/catalog/requests.js").download,
   "allrelic/version": require("../server/allrelic/version.js"),

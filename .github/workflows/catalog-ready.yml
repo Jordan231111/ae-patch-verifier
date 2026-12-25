@@ -42,6 +42,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Restore verified publisher files for this edition and store version
+        if: fromJSON(inputs.candidate).sourceKey
+        id: original
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/workshop-source
+          key: workshop-source-v1-${{ fromJSON(inputs.candidate).sourceKey }}
       - name: Prepare Android and archive tools
         run: |
           # The unmodified Ubuntu package is 9 KB. Extract the checked tool locally.
@@ -74,6 +81,8 @@ jobs:
           GPLAYDL_GLOBAL_EMAIL: ${{ secrets.GPLAYDL_GLOBAL_EMAIL }}
           GPLAYDL_API_KEY: ${{ secrets.GPLAYDL_API_KEY }}
           VERIFY_ONLY: ${{ inputs.verify_only }}
+          SOURCE_CACHE_HIT: ${{ steps.original.outputs.cache-hit }}
+          VERIFIED_SOURCE_DIR: ${{ runner.temp }}/workshop-source
           CANDIDATE: ${{ inputs.candidate }}
         run: python scripts/catalog/refresh.py private
       - name: Deliver the verified catalog edition

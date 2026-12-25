@@ -1,0 +1,83 @@
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import warnings
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts/catalog"))
+import module_engine as engine
+import refresh
+
+
+class ModuleEngineTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.spec = engine.INPUTS["grandsummoners"]
+        self.variant = next(a for a in refresh.CATALOG if a["id"] == "grandsummoners")["variants"][0]
+        self.descriptor = dict(schema=1, module=self.spec["modulePackage"], target=self.variant["packageName"],
+                               architecture="arm64-v8a", requires=["microg-sign-in-v1"],
+                               runtime=dict(type="lspatch", mode="embedded", api=102),
+                               native=dict(host="libexample.so", module="libtest.so"))
+
+    def parse(self, *entries):
+        apk = self.root / "module.apk"
+        with zipfile.ZipFile(apk, "w") as z:
+            for entry in entries:
+                z.writestr(engine.DESCRIPTOR, entry)
+        return engine.requirements(apk, self.spec, self.variant)
+
+    def test_signed_asset_must_identify_supported_requirements(self):
+        raw = json.dumps(self.descriptor).encode()
+        self.assertEqual(self.parse(raw), (self.descriptor, hashlib.sha256(raw).hexdigest()))
+        for change in ({"target": "another.app"}, {"module": "unrelated"}, {"schema": True}, {"schema": 2},
+                       {"runtime": {"type": "unknown"}}, {"architecture": "x86"},
+                       {"native": {"module": "../library", "host": "libexample.so"}},
+                       {"requires": []}, {"requires": ["microg-sign-in-v1", "unknown"]},
+                       {"script": "unsupported"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.parse(json.dumps({**self.descriptor, **change}))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            for entries in [(), (raw, raw), (raw + b" " * 16384,), (b'{"schema":1,' + raw[1:],), (b"bad json",)]:
+                with self.assertRaises(ValueError):
+                    self.parse(*entries)
+
+    def test_server_and_worker_agree_on_compatibility_identity(self):
+        js = subprocess.check_output(["node", "-e",
+            'process.stdout.write(require("./api/_shared/recipes").recipe("grandsummoners"))'], cwd=ROOT, text=True)
+        self.assertEqual(engine.recipe(self.spec), js)
+        inputs = copy.deepcopy(engine.INPUTS)
+        with patch.object(engine, "INPUTS", inputs):
+            current = engine.profile(self.spec)
+            current["companion"].update(url="https://example.invalid/update.apk", sha256="e" * 64)
+            self.assertEqual(engine.recipe(self.spec), js)
+            for settings, key, value in [(current["companion"], "compatibility", 99),
+                                         (current["companion"], "package", "other.provider"),
+                                         (current, "revision", 42), (inputs["anotherEdenPatcher"], "sha256", "e" * 64)]:
+                with patch.dict(settings, {key: value}):
+                    self.assertNotEqual(engine.recipe(self.spec), js)
+
+    def test_original_cache_contains_only_validated_files_and_minimal_metadata(self):
+        cache = self.root / "cache"
+        (self.root / "base.apk").write_bytes(b"fixture")
+        (self.root / "unrelated.log").write_text("omit-me")
+        manifest = dict(package_name="sample", version_name="1", version_code=1,
+                        split_apks=[dict(id="base", file="base.apk", extra="omit-me")], extra="omit-me")
+        with patch.dict(os.environ, VERIFIED_SOURCE_DIR=str(cache), SOURCE_CACHE_HIT="false"):
+            refresh.cache_originals(self.root, manifest, "google-play")
+            self.assertEqual({f.name for f in cache.iterdir()}, {"base.apk", "manifest.json", "source.env"})
+            self.assertNotIn("omit-me", (cache / "manifest.json").read_text())
+            os.environ["SOURCE_CACHE_HIT"] = "true"
+            with patch.object(refresh, "download_original") as download:
+                self.assertEqual(refresh.original_for_module("sample", {}, self.root, "en-US"), cache)
+                download.assert_not_called()
