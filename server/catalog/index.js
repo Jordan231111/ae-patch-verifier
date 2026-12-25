@@ -1,20 +1,31 @@
 const catalog = require("../../catalog.json");
 const { config, githubRequest } = require("../../api/_shared/github");
+const inputs = require("../../scripts/catalog/inputs.json");
+const preparedEditions = new Map(catalog.apps.flatMap(app => inputs[app.id]?.engine
+  ? app.variants.map(v => [v.id, inputs[app.id].engine]) : []));
 const repository = "Jordan231111/ae-patch-verifier";
 const origin = `https://github.com/${repository}/releases/download/`;
 const readyBranch = "workshop-ready";
 const library = JSON.stringify({ apps: catalog.apps.map(({ id, name, statusUrl, variants }) => ({
-  id, name, statusUrl,
+  id, name, statusUrl, ...(inputs[id]?.engine && { preparedOnly: true }),
   variants: variants.map(({ id, packageName, label, architecture }) =>
     ({ id, packageName, label, architecture }))
 })) });
+
+function validContract(id, next) {
+  const engine = preparedEditions.get(id);
+  if (!engine) return true;
+  const hex = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+  return next.packagingSchema === 1 && hex(next.moduleDigest) && hex(next.requestKey) &&
+    hex(next.requirementsDigest) && (engine === "embedded-v1" ? !next.companionDigest : hex(next.companionDigest));
+}
 
 function mergeReady(seed, records) {
   return { apps: seed.apps.map(app => ({
     ...app,
     variants: app.variants.map(variant => {
       const next = records?.[variant.id];
-      if (app.statusUrl || !next || typeof next.version !== "string"
+      if (app.statusUrl || !next || !validContract(variant.id, next) || typeof next.version !== "string"
           || !/^[\w.-]+$/.test(next.version) || !/^[a-f0-9]{64}$/.test(next.sha256)
           || next.signer !== variant.signer || !Number.isSafeInteger(next.versionCode)
           || next.versionCode < (variant.versionCode ?? 1) || !Number.isSafeInteger(next.sizeBytes) || next.sizeBytes < 1

@@ -173,6 +173,7 @@ def build_described_module(target, variant, root, output, identity):
     env = {**child_env(), "GH_TOKEN": os.environ["MODULE_READ_TOKEN"]}
     with ThreadPoolExecutor(max_workers=6) as pool:
         locale = "ja-JP" if variant.get("region") == "japan" else "en-US"
+        validator = pool.submit(module_engine.load, "module_contract")
         original = pool.submit(original_for_module, variant["packageName"], target, root, locale)
         companion = (pool.submit(download_companion, root / "companion.apk", engine["companion"])
                      if engine["companion"] else None)
@@ -180,6 +181,7 @@ def build_described_module(target, variant, root, output, identity):
                                               "-p", asset, "-O", "-"], env, module, checksum)
         downloads = queue_tools(pool, engine["packager"], env, root / "tools")
         prebuilt.result()
+        validator.result()
         reading = time.monotonic()
         requirements, requirements_digest = module_engine.requirements(module, spec, variant)
         print(f"Module requirements read in {(time.monotonic() - reading) * 1000:.2f} ms.", flush=True)

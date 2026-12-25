@@ -51,7 +51,7 @@ Register the edition and trusted identities in `catalog.json` and `scripts/catal
 
 For several supported regions, `target` is an ordered list of unique packages matching the module scope. Each edition must belong to that list. A module with clean-build provenance must also match the selected release commit and Android version. Both types of Another Eden APK declare the same target list.
 
-The producer is pinned to a reviewed [universal template](https://github.com/Jordan231111/lsposed-universal-template) revision and per-file hashes in `moduleHost`. The profile fixes the loader settings, visibility query, permissions and companion metadata. The shared worker validates original files, checks the producer receipt against the actual signed base and module, and verifies the finished split set. Register new profiles only with integration tests. A change in compatibility requires a revision bump.
+The producer is pinned to a reviewed [universal template](https://github.com/Jordan231111/lsposed-universal-template) revision and per-file hashes in `scripts/catalog/workshop.lock.json`. The profile fixes the loader settings, visibility query, permissions and companion metadata. The shared worker validates original files, checks the producer receipt against the actual signed base and module, and verifies the finished split set. Register new profiles only with integration tests. A change in compatibility requires a revision bump.
 
 Repository workflows that publish a release with the built-in GitHub token call the preparation endpoint directly after publishing. The legacy Another Eden build endpoint accepts the same regional and debug selectors and returns a ready download without creating a job.
 
@@ -68,3 +68,22 @@ Prepared editions upload their permanent asset once. The worker checks the curre
 request ID, nonce and Actions run before publication. A job that was queued while the
 previous version finished may advance the receipt only if it still owns the request.
 A compare-and-swap on the release index protects concurrent updates from other editions.
+
+## Release completion
+
+Workshop and the game repositories use the same checksum-pinned template parser.
+To upgrade it, run the template's `tools/pin-workshop.py` against `scripts/catalog`
+with `--host --notify`. The service and worker read the same revision. The individual game
+repositories retain their project policies and private distribution choices.
+
+The publication worker checks its request before and after uploading the draft. For a
+prepared edition it reads the ticket and index at a single Git revision, creates a
+single-parent commit and advances the branch only by fast-forward. A conflicting write
+causes a fresh read. A superseded ticket cannot advance the index even if the file
+contents of the previous index stayed identical.
+
+A queued job is provisional. The release client follows the server-issued status path
+for that edition and request key, with a 30-minute deadline. It succeeds only for a
+verified permanent release URL, digest and size. Failure leaves the last verified
+file available. For a failed preparation, the **Check prepared Workshop editions**
+workflow can retry without republishing the game module.

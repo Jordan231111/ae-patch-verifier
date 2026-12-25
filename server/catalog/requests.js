@@ -206,7 +206,7 @@ async function publishedReady(cfg, current, key) {
 
 async function joinRequest(cfg, app, variant, key, ticket) {
   if (ticket?.key !== key) return null;
-  const transfer = await availableTransfer(cfg, variant, key, ticket);
+  const transfer = !inputs[app.id]?.engine && await availableTransfer(cfg, variant, key, ticket);
   if (transfer) return transfer;
   if (await runState(cfg, app, ticket) === "pending") return waiting(variant, ticket);
   const current = currentVariant(variant, (await readFile(cfg, "ready.json")).data);
@@ -216,11 +216,7 @@ async function joinRequest(cfg, app, variant, key, ticket) {
 async function prepared(cfg, v) {
   // Downloads never dispatch a build. Only publish.py writes verified immutable receipts.
   const current = currentVariant(v, (await readFile(cfg, "ready.json")).data);
-  const hex = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-  const spec = inputs[entry(v.id)?.app.id];
-  const companion = spec?.engine === "embedded-v1" ? !current.companionDigest : hex(current.companionDigest);
-  if (!current.downloadUrl || !hex(current.moduleDigest) || !hex(current.requestKey)
-      || !spec?.engine || !companion || current.packagingSchema !== 1 || !hex(current.requirementsDigest)) {
+  if (!current.downloadUrl || !inputs[entry(v.id)?.app.id]?.engine) {
     return { status: "changed", variant: v.id, message: "A verified download is not yet available." };
   }
   return ready(current);
@@ -305,7 +301,7 @@ async function poll(cfg, app, v, key) {
   const current = currentVariant(v, file.data);
   const published = await publishedReady(cfg, current, key);
   if (published) return published;
-  const transfer = await availableTransfer(cfg, v, key, claim.data);
+  const transfer = !inputs[app.id]?.engine && await availableTransfer(cfg, v, key, claim.data);
   if (transfer) return transfer;
   if (claim.data?.key === key && await runState(cfg, app, claim.data) === "pending") return waiting(v, claim.data);
   // Publication can finish between the initial read and the Actions status response.

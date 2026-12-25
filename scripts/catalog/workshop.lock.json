@@ -1,0 +1,13 @@
+{
+  "commit": "e86cfada6dcfd882a93284af79adee68e9ad5542",
+  "files": {
+    "module_contract.py": "0a5fb6adc090686cd5cfff6f62fb5a2591dd96461b71478690b86192e4437ed6",
+    "package-lspatch.py": "ceb793a9e866fcc8fca7b9403a62f11094e0e81bbf92fe75cce85c80b59137de",
+    "download-lspatch.sh": "5d4b00b6e262d18b6fc3b13a1b3c0d963fa764ac6553c8e2bc52d4a3a464447c",
+    "RunLspatch.java": "069d4b389aa011247a8ceef7b6ad2c781b457dcd218070f1188420fbe6969214",
+    "shared_signing.py": "7583bd062feb72a42edb95253fc0f70ac9b95ad4dd24afe2823a2e25691a408a",
+    "PrepareGoogleAuth.java": "9f7c06459d643e90d4032647864860c8ddb52d2bc64bbee9117d181b434d44d1",
+    "RepackLspatch.java": "a66b6b3a8454608eb65d24a53d5110b2709635b1d3981863240c4442b2d80ce0",
+    "prepare_workshop.py": "8af591fb5838e78f88df1f080b3b3c79d20cbc7c9fad7a62caa9524bcc8c141f"
+  }
+}

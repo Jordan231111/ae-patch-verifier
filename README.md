@@ -8,7 +8,7 @@ Run `npm run check` for the API contracts and test suites. Run `npm run build` t
 
 ## Delivery
 
-The app library shows the current version of each selected Android package. Opening release details or sorting by Recent loads verified bundle records on demand. For editions using [packaging schema 1](docs/packaging.md), Download reads the latest verified receipt and returns its immutable asset directly. Publishing a module starts preparation. A scheduled check picks up store updates and missed release events.
+A background receipt lookup supplies the Download version for prepared editions. When the store lists another version, its version is shown separately. A missing verified file never borrows the store version. For editions using [packaging schema 1](docs/packaging.md), Download reads the latest verified receipt and returns its immutable asset directly. Release notifications and scheduled checks wait for permanent publication and report a failure or timeout. A scheduled check picks up store updates and missed release events.
 
 The other on-demand editions still check the store and module on download. They resolve the newest commit on the configured branch with a published `module-<full commit SHA>` release, the requested APK and a SHA-256 digest. Concurrent requests share the preparation job.
 

@@ -99,9 +99,9 @@ def publish_verified(release, asset, receipt):
             "updatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")}
 
 
-def read_record(path):
-    endpoint = f"repos/{REPO}/contents/{path}?ref={BRANCH}"
-    file = api(f"contents/{path}?ref={BRANCH}")
+def read_record(path, ref=BRANCH):
+    endpoint = f"repos/{REPO}/contents/{path}?ref={ref}"
+    file = api(f"contents/{path}?ref={ref}")
     if file and file.get("encoding") == "none":
         raw = gh("api", endpoint, "-H", "Accept: application/vnd.github.raw+json")
         return json.loads(raw), file["sha"]
@@ -127,9 +127,9 @@ def has_published_asset(variant, record):
                and asset.get("browser_download_url") == url for asset in release.get("assets", []))
 
 
-def current_request(variant, key):
+def current_request(variant, key, ref=BRANCH):
     """Only the newest dispatch for a prepared edition may replace its receipt."""
-    ticket, _ = read_record(f"requests/{variant}.json")
+    ticket, _ = read_record(f"requests/{variant}.json", ref)
     nonce = os.environ.get("WORKSHOP_NONCE")
     run_id = int(os.environ["GITHUB_RUN_ID"])
     return bool(nonce and ticket.get("key") == key and ticket.get("nonce") == nonce
@@ -168,7 +168,46 @@ def announce(variant, record):
             time.sleep(random.uniform(0.05, min(1.0, 0.15 * 2 ** attempt)))
 
 
+def publish_current(key, record, previous_digest):
+    """Commit the index only against the branch snapshot containing our ticket.
+
+    A file SHA for ready.json alone does not change when requests/*.json changes.
+    Use a single parent and a non-forced fast-forward. Any branch write between
+    the snapshot and ref update invalidates this attempt, even on another path.
+    """
+    for attempt in range(9):
+        head = api(f"commits/{BRANCH}")
+        parent = head["sha"]
+        if not current_request(key, record["requestKey"], parent):
+            print("A newer preparation superseded this download.")
+            return False
+        entries, revision = read_record("ready.json", parent)
+        if not revision:
+            raise ValueError("Missing release index at the checked branch revision")
+        current = entries.get(key, {})
+        if all(current.get(field) == record[field] for field in ("sha256", "requestKey", "downloadUrl")):
+            return True
+        if current.get("sha256") != previous_digest:
+            raise ValueError("Another publisher already advanced this variant")
+        entries[key] = record
+        tree = api("git/trees", "POST", {
+            "base_tree": head["commit"]["tree"]["sha"],
+            "tree": [{"path": "ready.json", "mode": "100644", "type": "blob",
+                      "content": json.dumps(entries, indent=2, sort_keys=True) + "\n"}]})
+        commit = api("git/commits", "POST", {
+            "tree": tree["sha"], "parents": [parent], "message": f'Publish {key} {record["version"]}'})
+        try:
+            api(f"git/refs/heads/{BRANCH}", "PATCH", {"sha": commit["sha"], "force": False})
+            return True
+        except subprocess.CalledProcessError as error:
+            if attempt == 8 or not any(f"(HTTP {code})" in error.stderr for code in (409, 422)):
+                raise
+            time.sleep(random.uniform(0.1, min(3.0, 0.5 * 2 ** attempt)))
+
+
 def update_ready(key, record, previous_digest):
+    if record.get("packagingSchema"):
+        return publish_current(key, record, previous_digest)
     for attempt in range(9):
         entries, revision = ready_file()
         current = entries.get(key, {})
@@ -203,6 +242,11 @@ def deliver(key, record, previous_digest):
         transfer = worker.submit(announce, key, record) if os.getenv("WORKSHOP_ARTIFACT_ID") else None
         path = delivery_dir() / bundle_name(key, record["version"])
         release, asset = stage_asset(key, record["version"], path, record["sha256"])
+        # Discard a superseded upload before turning a draft into a release.
+        # The final ref update independently protects the catalog pointer.
+        if record.get("packagingSchema") and not current_request(key, record["requestKey"]):
+            print("Request changed during upload. Leaving the verified index intact.")
+            return
         published = publish_verified(release, asset, record)
         update_ready(key, published, previous_digest)
         if transfer:

@@ -26,6 +26,7 @@
   const receipts = new Map();
   let receiptRequest;
   let receiptsExpireAt = 0;
+  let receiptsChecked = false;
   let entries = [];
   let loaded = false;
 
@@ -239,13 +240,14 @@
     const busy = jobActive(job);
     const retry = job?.phase === "failed";
     const button = fields.buildButton;
-    const label = busy ? (job.phase === "checking" ? "Checking…" : "Preparing…") : retry ? "Retry" : "Download";
-    button.className = "action " + (busy || retry ? "secondary" : "download");
+    const missing = entry.app.preparedOnly && receiptsChecked && !receipts.get(entry.variant.id)?.downloadUrl;
+    const label = busy ? (job.phase === "checking" ? "Checking…" : "Preparing…") : (retry || missing ? "Retry" : "Download");
+    button.className = "action " + (busy || retry || missing ? "secondary" : "download");
     button.setAttribute("aria-label", busy ? label + " " + entry.app.name :
-      (retry ? "Retry download for " + entry.app.name : accessibleName));
+      (retry || missing ? "Retry download for " + entry.app.name : accessibleName));
     button.setAttribute("aria-disabled", String(busy));
     button.querySelector(".action-label").textContent = label;
-    button.querySelector("use").setAttribute("href", "#icon-" + (busy || retry ? "retry" : "download"));
+    button.querySelector("use").setAttribute("href", "#icon-" + (busy || retry || missing ? "retry" : "download"));
     if (fields.actions.firstChild !== button) fields.actions.replaceChildren(button);
     fields.feedback.hidden = !job;
     if (!job) {
@@ -267,7 +269,22 @@
     }
   }
 
-  function workshopRelease(variant, store, job) {
+  function workshopRelease(variant, store, job, preparedOnly = false, checked = false) {
+    if (preparedOnly) {
+      // Only a verified file can supply the version next to Download.
+      const bundle = variant.downloadUrl && variant.version ? variant : null;
+      const listing = store?.data;
+      const codeChanged = bundle && listing?.versionCode != null &&
+        String(listing.versionCode) !== String(bundle.versionCode);
+      const sameName = bundle && listing?.versionName === bundle.version;
+      let storeNote = "";
+      if (listing?.versionName && (!sameName || codeChanged)) {
+        storeNote = sameName ? "Store build " + listing.versionCode + " · file build " + bundle.versionCode
+          : "Store " + versionLabel(listing.versionName) + (bundle ? " · Download " + versionLabel(bundle.version) : "");
+      }
+      return { bundle, storeNote, label: bundle ? versionLabel(bundle.version) :
+        checked ? "File unavailable" : "Checking…" };
+    }
     const preparing = job?.phase === "preparing" && job.version;
     const listing = preparing ? { versionName: job.version, versionCode: job.versionCode ??
       (store?.data?.versionName === job.version ? store.data.versionCode : null) } : store?.data;
@@ -282,13 +299,18 @@
     const { app, variant, live, fields } = entry;
     const data = live?.data;
     const job = entry.jobs.get(variant.id);
-    const release = live ? null : workshopRelease(receipts.get(variant.id) || variant, entry.stores.get(variant.packageName), job);
+    const release = live ? null : workshopRelease(receipts.get(variant.id) || variant,
+      entry.stores.get(variant.packageName), job, app.preparedOnly, receiptsChecked);
     const currentVersion = live ? (live.loading && !data?.versionName ? "Checking…" : versionLabel(data?.versionName)) : release.label;
     const url = data?.status === "ready" && liveDownloadUrl(data.downloadUrl);
     const edition = variant.label || variant.id;
     if (fields.edition) fields.edition.textContent = edition;
     fields.version.textContent = currentVersion;
     fields.mobile.textContent = currentVersion;
+    if (fields.storeNote) {
+      fields.storeNote.textContent = release.storeNote;
+      fields.storeNote.hidden = !release.storeNote;
+    }
     if (!entry.details.hidden) {
       const bundle = live ? (url ? data : null) : release.bundle;
       fields.detailsInfo.replaceChildren();
@@ -379,7 +401,7 @@
         if (reply.versionCode != null) job.versionCode = reply.versionCode;
         if (reply.status === "ready") {
           recordReady(variant, reply, job);
-          entry.stores.set(variant.packageName, { data: { versionName: version, versionCode: reply.versionCode },
+          if (!entry.app.preparedOnly) entry.stores.set(variant.packageName, { data: { versionName: version, versionCode: reply.versionCode },
             expires: Date.now() + 60000 });
           render();
           if (sort.value === "recent") sortList();
@@ -512,18 +534,35 @@
 
   function loadReceipts() {
     if (receiptRequest || Date.now() < receiptsExpireAt) return;
+    const atStart = new Map(receipts);
     receiptRequest = json("/api/catalog", 4000).then(validatedApps).then(apps => {
       for (const app of apps) for (const variant of app.variants) {
         // A download can finish while this older catalog snapshot is in flight.
         const current = receipts.get(variant.id);
-        if (variant.downloadUrl && (!current || Date.parse(variant.updatedAt) > Date.parse(current.updatedAt))) {
+        if (atStart.get(variant.id) !== current) continue;
+        if (!variant.downloadUrl && entries.some(e => e.app.preparedOnly && e.app.id === app.id)) {
+          receipts.delete(variant.id);
+        } else if (variant.downloadUrl && (!current || Date.parse(variant.updatedAt) > Date.parse(current.updatedAt))) {
           receipts.set(variant.id, variant);
         }
       }
       receiptsExpireAt = Date.now() + 60000;
-      for (const entry of entries) if (!entry.live && !entry.details.hidden) updateRelease(entry);
+    }).catch(() => {
+      // Keep an already verified version visible if a catalog refresh fails.
+    }).finally(() => {
+      receiptsChecked = true;
+      receiptRequest = null;
+      for (const entry of entries) {
+        if (entry.live) continue;
+        if (entry.app.preparedOnly) {
+          for (const [edition, job] of entry.jobs) {
+            if (job.phase === "ready" && receipts.get(edition)?.downloadUrl !== job.downloadUrl) entry.jobs.delete(edition);
+          }
+        }
+        if (entry.app.preparedOnly || !entry.details.hidden) updateRelease(entry);
+      }
       if (sort.value === "recent") sortList();
-    }).catch(() => {}).finally(() => { receiptRequest = null; });
+    });
   }
 
   function createEntry(app) {
@@ -546,6 +585,10 @@
       actions: element("div", "action-cell"), detailsInfo: element("div", "details-info")
     };
     identity.append(name, fields.mobile);
+    if (app.preparedOnly) {
+      fields.storeNote = element("span", "summary-line");
+      identity.append(fields.storeNote);
+    }
     if (app.statusUrl) {
       fields.availability = element("span", "summary-line");
       identity.append(fields.availability);
@@ -633,6 +676,7 @@
       applySort();
       loaded = true;
       filterList();
+      if (entries.some(entry => entry.app.preparedOnly)) loadReceipts();
       for (const entry of entries) {
         if (entry.live) void checkLive(entry);
         else void checkStore(entry);
@@ -650,7 +694,7 @@
         if (!entry.live) void checkStore(entry);
         else if (entry.live.expires <= Date.now()) void checkLive(entry);
       }
-      if (sort.value === "recent" || entries.some(entry => !entry.live && !entry.details.hidden)) loadReceipts();
+      if (sort.value === "recent" || entries.some(entry => entry.app.preparedOnly || (!entry.live && !entry.details.hidden))) loadReceipts();
     }
   }
   function applySort() {

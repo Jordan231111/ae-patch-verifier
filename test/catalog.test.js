@@ -12,7 +12,7 @@ function loadIndex(github, fetch) {
   const module = { exports: {} };
   runInNewContext(readFileSync(require.resolve("../server/catalog"), "utf8"), {
     module, URL, AbortSignal, fetch,
-    require: id => id === "../../catalog.json" ? catalog : github
+    require: id => id === "../../catalog.json" ? catalog : id === "../../scripts/catalog/inputs.json" ? inputs : github
   });
   return module.exports;
 }
@@ -63,6 +63,7 @@ test("the library index lists every selectable edition without reading or sendin
   for (const [index, app] of apps.entries()) {
     const seed = catalog.apps[index];
     assert.equal(app.statusUrl, seed.statusUrl);
+    assert.equal(!!app.preparedOnly, !!inputs[app.id]?.engine);
     assert.equal(Object.hasOwn(app, "workshopUrl"), false);
     assert.deepEqual(app.variants.map(v => v.id), seed.variants.map(v => v.id));
     for (const [i, variant] of app.variants.entries()) {
@@ -82,6 +83,8 @@ test("the library index lists every selectable edition without reading or sendin
 test("release details prefer current GitHub receipts and can fall back during an API outage", async () => {
   const seed = catalog.apps.find(app => app.id === "epicconquest").variants[0];
   const current = { ...seed, version: "1.0", versionCode: 1, sizeBytes: 512, sha256: "a".repeat(64),
+    packagingSchema: 1, moduleDigest: "b".repeat(64), requestKey: "c".repeat(64),
+    companionDigest: "d".repeat(64), requirementsDigest: "e".repeat(64),
     moduleVersion: "1.2.3", updatedAt: "2099-01-01T00:00:00Z" };
   current.downloadUrl = `https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-${seed.id}-${current.sha256.slice(0, 20)}/${seed.id}-${current.version}.apks`;
   let apiWorks = true, apiReads = 0, fallbackReads = 0;
@@ -299,4 +302,31 @@ test("all prepared editions only read a complete receipt, even when verification
     }
   }
   assert.equal(reads, editions.length * 4);
+});
+
+test("prebuilt edition labels follow the verified file while a different store version is pending", () => {
+  const v = {version: "4.5.1", versionCode: 1434, downloadUrl: "verified.apks"};
+  const store = {data: {versionName: "4.5.2", versionCode: 1435}};
+  const show = (variant, listing, job) => workshopRelease(variant, listing, job, true, true);
+  assert.deepEqual(show(v, store, {phase:"checking"}), {
+    label: "v4.5.1", storeNote:"Store v4.5.2 · Download v4.5.1", bundle:v
+  });
+  assert.equal(show(v, {data:{versionName:"4.5.1",versionCode:"1435"}}).storeNote,
+    "Store build 1435 · file build 1434");
+  assert.equal(show(v, {data:{versionName:"4.5.1"}}).storeNote, "");
+  assert.equal(show(v, undefined).label, "v4.5.1");
+  assert.equal(show({}, store).label, "File unavailable");
+  assert.equal(show({}, store).bundle, null);
+  assert.equal(show({}, store).storeNote, "Store v4.5.2");
+  assert.equal(workshopRelease({}, store, null, true, false).label, "Checking…");
+});
+
+test("a prebuilt edition cannot display an unverified receipt as downloadable", () => {
+  const app = catalog.apps.find(a => a.id === "epicconquest");
+  const [v] = app.variants;
+  const receipt = {version:"3.2.3",versionCode:5,sizeBytes:40,signer:v.signer,
+    updatedAt:new Date().toISOString(),sha256:"a".repeat(64),
+    downloadUrl:"https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-" + v.id +
+      "-" + "a".repeat(20) + "/" + v.id + "-3.2.3.apks"};
+  assert.deepEqual(mergeReady({apps:[app]}, {[v.id]:receipt}).apps[0].variants[0],v);
 });

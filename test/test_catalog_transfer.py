@@ -134,3 +134,71 @@ class RawTransferTests(unittest.TestCase):
             publish.deliver(self.variant, self.record, "old-digest")
             announce.assert_not_called()
             update.assert_called_once_with(self.variant, self.record, "old-digest")
+
+
+class ConcurrentPublicationTests(unittest.TestCase):
+    def setUp(self):
+        self.variant = "demo-arm64-release"
+        self.record = dict(version="1.0", packagingSchema=1, requestKey="ours",
+                           sha256="verified", downloadUrl="https://example.test/verified")
+        self.ticket = dict(nonce="mine", key="ours", runId=42)
+        variables = patch.dict(publish.os.environ, WORKSHOP_NONCE="mine", GITHUB_RUN_ID="42",
+                               WORKSHOP_ARTIFACT_ID="", RUNNER_TEMP="/unused")
+        variables.start()
+        self.addCleanup(variables.stop)
+
+    def test_new_owner_during_upload_does_not_publish_draft(self):
+        def staged(*args):
+            self.ticket["nonce"] = "newer"
+            return {}, {}
+        with patch.object(publish, "read_record", return_value=(self.ticket, "rev")), \
+             patch.object(publish, "stage_asset", side_effect=staged), \
+             patch.object(publish, "publish_verified") as make_public, \
+             patch.object(publish, "update_ready") as save:
+            publish.deliver(self.variant, self.record, None)
+            make_public.assert_not_called()
+            save.assert_not_called()
+
+    def race(self, change_ticket):
+        from subprocess import CalledProcessError
+        ref = ["first"]
+        snapshots, parents = [], []
+        def read(path, sha):
+            self.assertEqual(sha, ref[0])
+            if path.startswith("requests/"):
+                return self.ticket, "ticket-file"
+            return ({"other": {"version": sha}}, "index-file")
+        def call(path, method="GET", data=None):
+            if method == "GET":
+                self.assertEqual(path, "commits/workshop-ready")
+                return {"sha": ref[0], "commit": {"tree": {"sha": ref[0]+"-tree"}}}
+            if path == "git/trees":
+                self.assertEqual(data["base_tree"], ref[0]+"-tree")
+                snapshots.append(json.loads(data["tree"][0]["content"]))
+                return {"sha": "tree"}
+            if path == "git/commits":
+                parents.append(data["parents"])
+                return {"sha": ref[0]+"-commit"}
+            self.assertEqual((path, method), ("git/refs/heads/workshop-ready", "PATCH"))
+            self.assertEqual(data, {"sha": ref[0]+"-commit", "force": False})
+            if ref[0] == "first":
+                ref[0] = "second"
+                if change_ticket:
+                    self.ticket["nonce"] = "changed"
+                raise CalledProcessError(1, "gh", stderr="Conflict (HTTP 422)")
+            return {}
+        with patch.object(publish, "api", side_effect=call), patch.object(publish, "read_record", side_effect=read), \
+             patch.object(publish.time, "sleep"):
+            published = publish.update_ready(self.variant, self.record, None)
+        return published, snapshots, parents
+
+    def test_new_ticket_between_last_read_and_update_rejects_stale_writer(self):
+        success, snapshots, parents = self.race(True)
+        self.assertFalse(success)
+        self.assertEqual(parents, [["first"]])
+
+    def test_parallel_edition_retries_with_both_records_and_new_parent(self):
+        success, snapshots, parents = self.race(False)
+        self.assertTrue(success)
+        self.assertEqual(parents, [["first"], ["second"]])
+        self.assertEqual(snapshots[-1], {"other": {"version": "second"}, self.variant: self.record})
