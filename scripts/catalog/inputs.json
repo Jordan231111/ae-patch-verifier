@@ -76,14 +76,14 @@
   "moduleHost": {
     "packager": {
       "repository": "Jordan231111/lsposed-universal-template",
-      "commit": "d7e2d51144bc04dde60acac961f93d9218c977c7",
+      "commit": "9a0db40316038e28d4437478ff34ca6bedd972e8",
       "files": {
         "package-lspatch.py": "19aec35879b4769e4ebdd14771468958a58325001cf7ae6124b50aefd65a98fe",
         "download-lspatch.sh": "5d4b00b6e262d18b6fc3b13a1b3c0d963fa764ac6553c8e2bc52d4a3a464447c",
         "RunLspatch.java": "069d4b389aa011247a8ceef7b6ad2c781b457dcd218070f1188420fbe6969214",
         "shared_signing.py": "7583bd062feb72a42edb95253fc0f70ac9b95ad4dd24afe2823a2e25691a408a",
         "module_contract.py": "1cd5b309d50994a6f73ebf714044140a46072b4f88125d668f66d95a804561f8",
-        "PrepareGoogleAuth.java": "46bf19473b7914206e77215d52c32dcb565d5eb0043aa8d9917c80b08e5146df",
+        "PrepareGoogleAuth.java": "9f7c06459d643e90d4032647864860c8ddb52d2bc64bbee9117d181b434d44d1",
         "RepackLspatch.java": "a66b6b3a8454608eb65d24a53d5110b2709635b1d3981863240c4442b2d80ce0"
       }
     },
