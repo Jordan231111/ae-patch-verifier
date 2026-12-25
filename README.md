@@ -12,16 +12,16 @@ The app library shows the current version of each selected Android package. Open
 
 The other on-demand editions still check the store and module on download. They resolve the newest commit on the configured branch with a published `module-<full commit SHA>` release, the requested APK and a SHA-256 digest. Concurrent requests share the preparation job.
 
-- Grand Summoners JP uses the Japanese Play release of `jp.goodsmile.grandsummoners_android` and the signed native `app-release.apk` from Grand Summoners Tools. It is the first edition on packaging schema 1. Install the [MicroG RE companion](https://github.com/Jordan231111/MicroG-RE/releases/tag/7.6.4) separately.
-- Another Eden uses GPlayDL with the US account for Global and the Japanese account for Japan. Release and debug module editions are separate assets.
-- Epic Conquest 2 and Rust Axion use `app-release.apk`. Older Rust Axion releases also support `module.apk` under `workshop-input-<digest prefix>` when the release targets a full branch commit and the digest matches.
+- Grand Summoners JP uses the Japanese Play release of `jp.goodsmile.grandsummoners_android` and the signed native `app-release.apk` from Grand Summoners Tools. It uses the standard sign-in profile. Install the [MicroG RE companion](https://github.com/Jordan231111/MicroG-RE/releases/tag/7.6.4) separately.
+- Another Eden uses GPlayDL with the US account for Global and the Japanese account for Japan. Release and debug editions are separate signed assets. Each serves both regions and uses the Games and Identity profile.
+- Epic Conquest 2 uses the credential provider profile with normal platform signatures. It and Rust Axion use `app-release.apk`. Older Rust Axion releases also support `module.apk` under `workshop-input-<digest prefix>` when the release targets a full branch commit and the digest matches.
 - Wizardry Variants Daphne uses the signed Japanese Play ARM64 release and the newest completed `app-lsposed-release.apk`. The bundle stores the verified APKs directly to shorten packaging.
 - AllRelic uses the Japanese Play account. OnceWorld and the other US catalog games use the US account. Builds try the other configured account on availability errors and use APKPure only if Play cannot supply the requested APK set.
 - ReLevel uses its separate 15-minute background preparation flow.
 
 All hosts use **LSPatch 1.2 build 487**, checked against its published SHA-256. EC2 uses signature level **0**, with scoped startup and Google identity support. Other supported catalog hosts use level **2**. Do not substitute another loader or apply EC2's setting globally.
 
-The workflow verifies the complete publisher split set, selected module, signing identity and finished APK set. AllRelic and Grand Summoners share the Android packager. Independent splits can be signed while the base is prepared. Another Eden and OnceWorld also overlap split signing with the base build. The catalog workflows support a `verify_only` dispatch to test the complete build without replacing a production release. Source Stamp certificates are distributor attestations, not APK signers. Google identity metadata derives from the verified original and selected MicroG-RE companion. The reviewed host helper must match the module's explicit preparation contract; an APK cannot authorize arbitrary embedded build code. Unsupported contracts fail before publication.
+The workflow verifies the complete publisher split set, selected module, signing identity and finished APK set. AllRelic and Grand Summoners share the Android packager. Independent splits can be signed while the base is prepared. Another Eden and OnceWorld also overlap split signing with the base build. The catalog workflows support a `verify_only` dispatch to test the complete build without replacing a production release. Source Stamp certificates are distributor attestations, not APK signers. Google identity metadata derives from the verified original and selected MicroG-RE companion. Grand Summoners, Another Eden and Epic Conquest 2 share the same versioned host producer. The module supplies a declarative contract and the catalog pins the producer independently. Unsupported contracts fail before publication.
 
 After verification, a raw Actions artifact can start delivery while the job archives the same bytes as a permanent GitHub Release. The transfer receipt and permanent release publish concurrently so that retries on the temporary receipt do not delay the permanent file. The server checks the artifact's run, name, size, expiry and digest before using a signed storage URL. The server redirects downloads without buffering or recompressing them. If temporary delivery is unavailable, polling continues to the permanent release.
 
@@ -50,7 +50,7 @@ GitHub Actions also uses:
 - `AE_MODULE_REPO`, `AE_MODULE_REPO_TOKEN`, `ONCEWORLD_MODULE_REPO` for completed module releases.
 - `GPLAYDL_API_KEY` and `GPLAYDL_GLOBAL_EMAIL` for US Play delivery, plus `GPLAYDL_JP_EMAIL` for Japanese Play delivery.
 - `RELEVEL_CI_TRANSFER_KEY` for encrypted private inputs between public CI jobs.
-- Source-certificate variables `AE_GLOBAL_SOURCE_CERT_SHA256`, `AE_JAPAN_SOURCE_CERT_SHA256`, `ONCEWORLD_SOURCE_CERT_SHA256`, `ALLRELIC_SOURCE_CERT_SHA256`, and `RELEVEL_SOURCE_CERT_SHA256S`.
+- Source-certificate variables `ONCEWORLD_SOURCE_CERT_SHA256`, `ALLRELIC_SOURCE_CERT_SHA256`, and `RELEVEL_SOURCE_CERT_SHA256S`.
 
 Vercel needs the repository/workflow/API-token settings read by `api/_shared/github.js`. It never receives APK signing material or Play credentials. `api/workshop.js` routes catalog, OnceWorld and AllRelic handlers through the existing eight deployment functions.
 

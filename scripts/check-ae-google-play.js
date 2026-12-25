@@ -7,38 +7,23 @@ const read = relative => fs.readFileSync(path.join(root, relative), "utf8");
 const requireText = (text, needle, message) => {
   if (!text.includes(needle)) throw new Error(message);
 };
-const route = read("api/lspatch/build.js");
-const workflow = read(".github/workflows/build-lspatched-apks.yml");
+const workflow = read(".github/workflows/catalog-ready.yml");
 const downloader = read("scripts/download-play-apks.py");
-
-for (const needle of [
-  'packageName: "games.wfs.anothereden"',
-  'packageName: "net.wrightflyer.anothereden"',
-  'architecture: "arm64-v8a"',
-  'runtimeTarget: "phone-arm64"',
-  "resolveBuildVersion",
-  "expectedVersionName",
-  "moduleSource"
-]) {
-  requireText(route, needle, `Another Eden route contract missing: ${needle}`);
+const worker = read("scripts/catalog/refresh.py");
+const variants = require("../catalog.json").apps.find(app => app.id === "anothereden").variants;
+const spec = require("./catalog/inputs.json").anothereden;
+if (spec.engine !== "microg-play-games-v1" || variants.length !== 4 || !spec.provenance) {
+  throw new Error("Another Eden requires the reviewed Games profile and four editions");
 }
-requireText(route, 'playLocale: "ja-JP"', "Japan must request the Japanese Play locale");
-
-for (const needle of [
-  "download-play-apks.py",
-  "--apkpure-fallback",
-  "GPLAYDL_JP_EMAIL",
-  "GPLAYDL_GLOBAL_EMAIL",
-  "AE_GLOBAL_SOURCE_CERT_SHA256",
-  "AE_JAPAN_SOURCE_CERT_SHA256",
-  "SOURCE_PID",
-  "MODULE_PID",
-  "scripts/catalog/sign-splits.sh",
-  'wait "$SPLITS_PID"',
-  "config.${ARCHITECTURE//-/_}",
-  "assets/lspatch/so/${ARCHITECTURE}/liblspatch.so"
-]) {
-  requireText(workflow, needle, `Another Eden workflow contract missing: ${needle}`);
+for (const v of variants) {
+  const expected = v.region === "japan" ? "net.wrightflyer.anothereden" : "games.wfs.anothereden";
+  if (v.packageName !== expected || v.architecture !== "arm64-v8a") throw new Error("Unexpected regional host");
+}
+for (const needle of ["GPLAYDL_JP_EMAIL", "GPLAYDL_GLOBAL_EMAIL", "AE_MODULE_REPO", "catalog/refresh.py private"]) {
+  requireText(workflow, needle, `Regional workflow missing ${needle}`);
+}
+for (const needle of ["download-play-apks.py", "--apkpure-fallback", "ja-JP", "en-US", "module_engine.requirements"]) {
+  requireText(worker, needle, `Shared producer missing ${needle}`);
 }
 
 const patcher = require("./catalog/inputs.json").anotherEdenPatcher;

@@ -87,3 +87,16 @@ test("an expired ReLevel download rechecks the catalog instead of navigating to 
   assert.deepEqual(checks, [null]);
   assert.equal(entry.live.downloading, false);
 });
+
+test("regional editions share publisher files while isolating bundle identities", () => {
+  const { sourceIdentity } = require("../server/catalog/requests");
+  const source = { source: "google-play", versionName: "3.1", updatedAt: 100 };
+  const release = entry("anothereden-global-arm64-release").variant;
+  const debug = entry("anothereden-global-arm64-debug").variant;
+  const japan = entry("anothereden-japan-arm64-release").variant;
+  assert.equal(sourceIdentity(release, source), sourceIdentity(debug, source));
+  assert.notEqual(sourceIdentity(release, source), sourceIdentity(japan, source));
+  const signed = { recipe: recipe("anothereden"), assetDigest: "d".repeat(64) };
+  assert.notEqual(identity(release, source, signed), identity(debug, source, signed));
+  assert.notEqual(identity(release, source, signed), identity(japan, source, signed));
+});

@@ -138,7 +138,7 @@ async function publishedModuleShas(cfg, base, options) {
     const suffix = page > 1 ? `&page=${page}` : "";
     const releases = await githubJson(cfg, "GET", `${base}/releases?per_page=100${suffix}`);
     for (const rel of releases) {
-      if (!rel || rel.draft) continue;
+      if (!rel || rel.draft || rel.prerelease) continue;
       const match = MODULE_RELEASE_TAG.exec(rel.tag_name);
       // Older workshop releases identify the APK by hash and the source by commit.
       const legacy = legacyAsset && /^workshop-input-([a-f0-9]{20})$/.exec(rel.tag_name);

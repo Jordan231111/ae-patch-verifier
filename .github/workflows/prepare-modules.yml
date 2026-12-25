@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
     paths:
+      - catalog.json
+      - scripts/catalog/refresh.py
       - scripts/catalog/inputs.json
       - scripts/catalog/module_engine.py
       - scripts/catalog/build_apks.py

@@ -172,11 +172,8 @@ test("ReLevel is excluded from on-demand builds and its timer remains the only p
   assert.notEqual(key, identity({ id: "anothereden-global-arm64-debug" }, source, module));
   const candidate = { key, version: "1.2", code: "3", source: "apkpure" };
   const dispatch = workflowInputs(app, variant, candidate, module, "1234567890123-1234abcd");
-  assert.equal(dispatch.region, "japan");
-  assert.equal(dispatch.variant, "debug");
-  assert.equal(dispatch.playLocale, "ja-JP");
-  assert.equal(dispatch.expectedVersionCode, "3");
-  assert.deepEqual(JSON.parse(dispatch.catalog), candidate);
+  assert.equal(dispatch.nonce, "1234567890123-1234abcd");
+  assert.deepEqual(JSON.parse(dispatch.candidate), candidate);
   const rust = entry("rustaxion-arm64-release");
   assert.equal(workflowInputs(rust.app, rust.variant, candidate, module, "nonce").candidate, JSON.stringify(candidate));
 });

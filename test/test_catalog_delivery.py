@@ -89,8 +89,8 @@ class DeliveryChecks(unittest.TestCase):
         with patch.object(build_apks, "run") as package:
             for companion in (None, wrong):
                 with self.assertRaisesRegex(ValueError, "companion"):
-                    build_apks.prepare_microg_base(self.spec, self.root / "module.apk", self.root / "base.apk",
-                                                   companion, self.root / "out.apk", self.root, self.variant["signer"])
+                    build_apks.prepare_microg_set(self.spec, self.root / "module.apk", self.root / "base.apk",
+                                                   companion, self.root / "out.apk", self.root, self.variant["signer"], parts={}, descriptor_sha="e" * 64)
             package.assert_not_called()
 
     def test_unprepared_base_is_never_copied_to_the_bundle(self):
@@ -106,8 +106,8 @@ class DeliveryChecks(unittest.TestCase):
         (work / "host.json").write_text(json.dumps(receipt))
         with patch.object(module_engine, "profile", return_value=engine), patch.object(build_apks, "run"):
             with self.assertRaisesRegex(ValueError, "authentication receipt"):
-                build_apks.prepare_microg_base(self.spec, dummy, dummy, dummy, work / "out.apk", work,
-                                               self.variant["signer"])
+                build_apks.prepare_microg_set(self.spec, dummy, dummy, dummy, work / "out.apk", work,
+                                               self.variant["signer"], parts={}, descriptor_sha="e" * 64)
         self.assertFalse((work / "out.apk").exists())
 
     def test_legacy_workshop_release_must_match_the_selected_digest(self):

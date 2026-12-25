@@ -12,7 +12,7 @@ async function prepare(app, variant) {
       body: JSON.stringify({ variant: variant.id, recipe: recipe(app.id) })
     });
     // A push can reach the runner before the production deployment finishes.
-    if (response.status === 404 || response.status === 409 || response.status >= 500) continue;
+    if (response.status === 400 || response.status === 404 || response.status === 409 || response.status >= 500) continue;
     const body = await response.json();
     if (!response.ok || body.variant !== variant.id || !["ready", "preparing"].includes(body.status)) {
       throw new Error(`Could not prepare ${variant.id} (HTTP ${response.status})`);

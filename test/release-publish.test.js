@@ -86,7 +86,10 @@ test('missing prebuilt returns a retryable error without dispatching module comp
   };
   const build = handler('api/lspatch/build.js', github, {
     crypto: require('node:crypto'),
-    '../_shared/googleplay.js': { resolveBuildVersion: async () => ({ versionName: 'future-version', source: 'google-play' }) }
+    '../../server/catalog/requests.js': {
+      entry: variant => ({ variant }),
+      prepared: async () => ({ status: 'changed' })
+    }
   });
   const res = response();
   await build({ method: 'POST', body: { region: 'global' } }, res);
@@ -105,4 +108,21 @@ test('artifact selection rejects expired, empty and other-request files', () => 
   for (const wrong of [{ ...good, expired: true }, { ...good, size_in_bytes: 0 },
     { ...good, name: 'AnotherEden_test_request-2.apks' }, { ...good, name: 'private_request-1.apks' }])
     assert.equal(readyApksArtifact({ artifacts: [wrong] }, 'request-1'), null);
+});
+
+test('legacy regional download reads a verified receipt without dispatching', async () => {
+  const build = handler('api/lspatch/build.js', {config: () => ({})}, {
+    '../../server/catalog/requests.js': {
+      entry: id => ({ variant: {id, packageName: 'net.wrightflyer.anothereden', architecture: 'arm64-v8a'} }),
+      prepared: async (_cfg, variant) => {
+        assert.equal(variant.id, 'anothereden-japan-arm64-debug');
+        return {status:'ready', downloadUrl:'https://example.invalid/ready.apks', version:'1.0'};
+      }
+    }
+  });
+  const res = response();
+  await build({ method: 'POST', body: {region:'japan', moduleVariant:'debug'} }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body).filename, 'ready.apks');
+  assert.equal(JSON.parse(res.body).versionName, '1.0');
 });

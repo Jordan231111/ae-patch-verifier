@@ -18,7 +18,6 @@ import urllib.request
 
 from bundle import badging, certificate, digest, verify_bundle
 from publish import bundle_name, delivery_dir, has_published_asset, ready_file
-from ae_inputs import verify_bundle_inputs
 import module_engine
 
 
@@ -160,25 +159,31 @@ def module_version(module):
 def build_described_module(target, variant, root, output, identity):
     spec = INPUTS[target["app"]]
     engine = module_engine.profile(spec)
-    sha, checksum, tag, asset = module_release(target, spec)
+    if variant["id"] != target.get("variant", variant["id"]):
+        raise ValueError("Selected variant does not match the release")
+    release = dict(spec, moduleAsset=module_engine.asset_for(spec, variant))
+    sha, checksum, tag, asset = module_release(target, release)
+    repository = spec.get("repository") or os.environ["AE_MODULE_REPO"]
     patcher = INPUTS["anotherEdenPatcher"]
     recipe = module_engine.recipe(spec)
     if target.get("recipe") != recipe:
         raise ValueError("The requested module or signing recipe changed")
-    module = root / "app-release.apk"
+    module = root / asset
     started = time.monotonic()
     env = {**child_env(), "GH_TOKEN": os.environ["MODULE_READ_TOKEN"]}
     with ThreadPoolExecutor(max_workers=6) as pool:
         locale = "ja-JP" if variant.get("region") == "japan" else "en-US"
         original = pool.submit(original_for_module, variant["packageName"], target, root, locale)
         companion = pool.submit(download_companion, root / "companion.apk", engine["companion"])
-        prebuilt = pool.submit(private_file, ["release", "download", tag, "-R", spec["repository"],
+        prebuilt = pool.submit(private_file, ["release", "download", tag, "-R", repository,
                                               "-p", asset, "-O", "-"], env, module, checksum)
         downloads = queue_tools(pool, engine["packager"], env, root / "tools")
         prebuilt.result()
         reading = time.monotonic()
         requirements, requirements_digest = module_engine.requirements(module, spec, variant)
         print(f"Module requirements read in {(time.monotonic() - reading) * 1000:.2f} ms.", flush=True)
+        if spec.get("provenance"):
+            module_engine.provenance(module, sha, module_version(module))
         for download in downloads:
             download.result()
         stage_patcher(root)
@@ -224,9 +229,6 @@ def build_private(target, variant, root, output, identity):
     packager = spec["packager"]
     selected_recipe = [INPUTS["anotherEdenPatcher"]["sha256"],
                        INPUTS["sharedSigning"]["certificateSha256"], packager["commit"]]
-    companion_args = []
-    if target["app"] == "epicconquest":
-        selected_recipe.append(INPUTS["aeLogin"]["companion"]["sha256"])
     selected_recipe = "/".join(selected_recipe)
     if target.get("recipe") != selected_recipe:
         raise ValueError("The requested private recipe changed before this build started")
@@ -235,15 +237,11 @@ def build_private(target, variant, root, output, identity):
                                 "ja-JP" if variant.get("region") == "japan" else "en-US")
         prebuilt = pool.submit(private_file, ["release", "download", module_tag,
                               "-R", spec["repository"], "-p", module_asset, "-O", "-"], env, module, module_digest)
-        companion = (pool.submit(download_companion, root / "companion.apk", INPUTS["aeLogin"]["companion"])
-                     if target["app"] == "epicconquest" else None)
         for download in queue_tools(pool, packager, env, tools):
             download.result()
         stage_patcher(root)
         prebuilt.result()
         apks = originals.result()
-        if companion:
-            companion_args = companion.result()
     prepared = time.monotonic()
     print(f"Original app and checked private inputs ready in {prepared - started:.2f}s.", flush=True)
     signing = signer_env(identity)
@@ -252,17 +250,13 @@ def build_private(target, variant, root, output, identity):
     packager_receipt = root / "packager-receipt.json"
     archive_args += ["--receipt", packager_receipt]
     subprocess.run([sys.executable, tools / "package-lspatch.py", "--module", module, "--output", output,
-                    *archive_args, *companion_args, *apks],
+                    *archive_args, *apks],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=signing, timeout=480)
     print(f"Signed bundle produced in {time.monotonic() - prepared:.2f}s.", flush=True)
     receipt = json.loads(packager_receipt.read_bytes())
     if receipt["module_sha256"] != module_digest:
         raise ValueError("The packaged module does not match the requested checksum")
     version = module_version(module)
-    if target["app"] == "epicconquest":
-        source = receipt["module_source"]
-        if source["moduleCommit"] != module_sha or source["versionName"] != version:
-            raise ValueError("The packaged module does not match the requested release")
     return {"moduleSha": module_sha, "moduleDigest": module_digest, "moduleVersion": version, "recipe": selected_recipe}
 
 
@@ -285,16 +279,10 @@ def prepare(target, existing, identity=None):
                 raise ValueError("The build does not match the requested module identity")
             output = Path(os.environ["OUT"])
             metadata = {"moduleSha": target["module"], "recipe": target["recipe"]}
-            if app["id"] == "anothereden":
-                input_receipt = json.loads(Path(os.environ["AE_INPUT_RECEIPT"]).read_bytes())
-                verify_bundle_inputs(output, input_receipt, target, INPUTS)
-                metadata.update(moduleDigest=input_receipt["moduleSha256"], recipe=input_receipt["recipe"],
-                                companionDigest=input_receipt["companionSha256"], loaderBuild=input_receipt["loaderBuild"])
-            else:
-                checksum = digest(Path(os.environ["MODULE_APK"]))
-                if checksum != target.get("moduleDigest"):
-                    raise ValueError("The module APK changed after the download was requested")
-                metadata["moduleDigest"] = checksum
+            checksum = digest(Path(os.environ["MODULE_APK"]))
+            if checksum != target.get("moduleDigest"):
+                raise ValueError("The module APK changed after the download was requested")
+            metadata["moduleDigest"] = checksum
         else:
             output = root / "bundle.apks"
             metadata = build_private(target, variant, root, output, identity)

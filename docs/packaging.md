@@ -1,6 +1,6 @@
 # Workshop packaging schema 1
 
-Grand Summoners JP is the first migrated edition. Its private repository publishes a single signed `app-release.apk` under `module-<full commit SHA>`. The APK carries the native module, its existing runtime integration, and one UTF-8 file under `assets/packaging.json`.
+Grand Summoners JP, Epic Conquest 2 and both Another Eden regions use this schema. Each repository publishes a signed `app-release.apk` under `module-<full commit SHA>`. The APK carries the native module, its existing runtime integration, and one UTF-8 file under `assets/packaging.json`.
 
 ```json
 {
@@ -35,10 +35,22 @@ Use the **Check prepared Workshop editions** workflow to reconcile missed events
 
 ## Cache boundaries
 
-The source cache uses the edition, Android package, region, architecture, store version and Play client revision. If the store provides only a version name, the listing update timestamp distinguishes revisions. Only validated APKs, a reduced manifest and source type enter the cache. Restored APKs go through the same publisher, split and version checks.
+The source cache uses the Android package, region, architecture, store version and Play client revision. If the store provides only a version name, the listing update timestamp distinguishes revisions. Only validated APKs, a reduced manifest and source type enter the cache. Restored APKs go through the same publisher, split and version checks.
 
-The bundle key additionally includes the signed module digest, schema and engine revision, LSPatch digest, signer identities, approved adapter commit, and companion package and compatibility revision. Changing the descriptor changes the module digest. Retagging the same bytes, updating the website UI, downloading again, or changing only the companion APK within its compatibility revision reuses the bundle. The build still verifies the companion file by digest and records which file it used.
+Regional debug and release editions reuse the same verified publisher files. The bundle key additionally includes the variant, the signed module digest, schema and engine revision, LSPatch digest, signer identities, approved adapter commit, and companion package and compatibility revision. Changing the descriptor changes the module digest. Retagging the same bytes, updating the website UI, downloading again, or changing only the companion APK within its compatibility revision reuses the bundle. The build still verifies the companion file by digest and records which file it used.
 
 ## Adding a game
 
-Register the edition and trusted identities in `catalog.json` and `scripts/catalog/inputs.json`. Give the signed module the matching descriptor and add a release notification for the new variant. Use an existing reviewed engine when the required host and login behavior agree. Schema 1 currently supports embedded API 102 on ARM64 with `microg-sign-in-v1`. The engine selects a pinned private producer for that integration and signs the other splits in parallel. Add a reviewed profile and regression tests before enabling any other integration. Increment its revision when output compatibility changes.
+Register the edition and trusted identities in `catalog.json` and `scripts/catalog/inputs.json`. Give the signed module the matching descriptor and add a release notification for the new variant. Use an existing reviewed engine when the required host and login behavior agree. The public catalog currently requires native ARM64 modules and embedded API 102. It rejects unregistered host requirements. The private releases supply data only. No host code is read from module assets.
+
+| Edition | Required profile | Signed asset |
+| --- | --- | --- |
+| Grand Summoners JP | `microg-sign-in-v1` | `app-release.apk` |
+| Epic Conquest 2 | `microg-credentials-v1` | `app-release.apk` |
+| Another Eden Global and Japan | `microg-play-games-v1` | `app-release.apk` or the separate diagnostic `app-debug.apk` |
+
+For several supported regions, `target` is an ordered list of unique packages matching the module scope. Each edition must belong to that list. A module with clean-build provenance must also match the selected release commit and Android version. Both types of Another Eden APK declare the same target list.
+
+The producer is pinned to a reviewed [universal template](https://github.com/Jordan231111/lsposed-universal-template) revision and per-file hashes in `moduleHost`. The profile fixes the loader settings, visibility query, permissions and companion metadata. The shared worker validates original files, checks the producer receipt against the actual signed base and module, and verifies the finished split set. Register new profiles only with integration tests. A change in compatibility requires a revision bump.
+
+Repository workflows that publish a release with the built-in GitHub token call the preparation endpoint directly after publishing. The legacy Another Eden build endpoint accepts the same regional and debug selectors and returns a ready download without creating a job.

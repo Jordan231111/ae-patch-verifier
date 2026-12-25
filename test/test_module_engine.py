@@ -63,7 +63,7 @@ class ModuleEngineTests(unittest.TestCase):
             self.assertEqual(engine.recipe(self.spec), js)
             for settings, key, value in [(current["companion"], "compatibility", 99),
                                          (current["companion"], "package", "other.provider"),
-                                         (current, "revision", 42), (inputs["anotherEdenPatcher"], "sha256", "e" * 64)]:
+                                         (inputs["moduleEngines"][self.spec["engine"]], "revision", 42), (inputs["anotherEdenPatcher"], "sha256", "e" * 64)]:
                 with patch.dict(settings, {key: value}):
                     self.assertNotEqual(engine.recipe(self.spec), js)
 

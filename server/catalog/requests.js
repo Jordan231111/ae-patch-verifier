@@ -78,11 +78,11 @@ async function moduleFor(cfg, app, v) {
   const selectedRecipe = recipe(app.id);
   let moduleConfig = app.id === "onceworld" ? onceworldModuleConfig(cfg)
     : app.id === "allrelic" ? allrelicModuleConfig(cfg) : cfg;
-  if (spec) {
+  if (spec?.repository) {
     const [moduleOwner, moduleRepo] = spec.repository.split("/");
     moduleConfig = { ...cfg, moduleOwner, moduleRepo, moduleRef: spec.moduleRef };
   }
-  const asset = spec?.moduleAsset || (app.id === "onceworld" ? "app-lsposed-release.apk" : `app-${v.flavor || "release"}.apk`);
+  const asset = (v.flavor === "debug" ? spec?.debugAsset : spec?.moduleAsset) || (app.id === "onceworld" ? "app-lsposed-release.apk" : `app-${v.flavor || "release"}.apk`);
   const module = await inFlight(moduleLookups, app.id + "/" + asset, () => resolveModuleCommit(moduleConfig, "main", {
     requireAsset: asset, requireDigest: true, legacyAsset: spec?.legacyModuleAsset,
     requiredFiles: app.id === "allrelic" ? ["build-info.json"] : []
@@ -92,7 +92,8 @@ async function moduleFor(cfg, app, v) {
 }
 
 function sourceIdentity(v, source) {
-  const fields = [v.id, v.packageName, v.region, v.architecture, source.source, source.versionName,
+  // Debug and release modules use the same publisher files in each region.
+  const fields = [v.packageName, v.region, v.architecture, source.source, source.versionName,
     source.versionCode || null, source.versionCode ? null : source.updatedAt || null, inputs.playClientLock];
   return crypto.createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 }
@@ -101,7 +102,7 @@ function identity(v, source, module, currentKey) {
   if (module.recipe?.startsWith("v1/") && module.assetDigest) {
     // The signed APK digest also covers its requirements. A new tag alone is not a change.
     return crypto.createHash("sha256").update(JSON.stringify([
-      sourceIdentity(v, source), module.assetDigest, module.recipe
+      v.id, sourceIdentity(v, source), module.assetDigest, module.recipe
     ])).digest("hex");
   }
   // Play only exposes the version name and update timestamp in its public listing.
@@ -119,7 +120,6 @@ function identity(v, source, module, currentKey) {
 }
 
 function workflow(cfg, app) {
-  if (app.id === "anothereden") return cfg.githubWorkflow;
   if (app.id === "onceworld") return cfg.onceworldWorkflow;
   if (app.id === "allrelic") return cfg.allrelicWorkflow;
   return "catalog-ready.yml";
@@ -135,10 +135,7 @@ function workflowInputs(app, v, candidate, module, nonce) {
   if (app.id === "onceworld") return { ...common, packageName: v.packageName, architecture: "arm64-v8a",
     moduleRef: module.ref, moduleAsset: "app-lsposed-release.apk", expectedVersionName: version,
     metadataSource: source, versionName: source === "apkpure" ? version : "unknown", versionCode };
-  return { ...common, region: v.region, variant: v.flavor, moduleSource: "main", moduleRef: module.ref,
-    moduleDigest: module.assetDigest || "", expectedRecipe: module.recipe || "",
-    packageName: v.packageName, architecture: "arm64-v8a", runtimeTarget: "phone-arm64", sourceKind: source,
-    expectedVersionCode: versionCode, expectedVersionName: version, playLocale: v.region === "japan" ? "ja-JP" : "en-US" };
+  throw new Error("No registered packaging workflow");
 }
 
 function ready(v) {
@@ -216,12 +213,28 @@ async function joinRequest(cfg, app, variant, key, ticket) {
   return publishedReady(cfg, current, key);
 }
 
+// One-time rollout. Keep only the last checked legacy assets available until
+// their first signed descriptors have been published and verified.
+const priorAssets = {
+  "anothereden-global-arm64-debug": "6a1e336600338d5a3d322841a275ce24f789b46111e0a64f2d4ce96a5d2c4ab7",
+  "anothereden-global-arm64-release": "e820dfc30657707a938f1c31a9a490377788e2177d81191060f36248ed072b88",
+  "anothereden-japan-arm64-debug": "2e3cae3b33051d4047aeedb40680b0eff2c6bb64a8a75700e27823ddcf16be83",
+  "anothereden-japan-arm64-release": "c893509e85f71e451ec63582a57a2fba9fd5291c2766599643ead8bf20373f57",
+  "epicconquest-arm64-release": "33fd99105f18739a6a87e05270a4ec4fdf8ee7f140bca1b487b3dccc2968b4f5"
+};
+const priorModules = new Set([
+  "3cf8dd8b311a0b014d6fb65191cda25b7f425198",
+  "45d0555897e88ce2103dd24c2be14b195030c9c6",
+  "c522f6b870d2585350f18328f67928c127a3819a"
+]);
+
 async function prepared(cfg, v) {
   // Downloads never dispatch a build. Only publish.py writes verified immutable receipts.
   const current = currentVariant(v, (await readFile(cfg, "ready.json")).data);
   const hex = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-  if (!current.downloadUrl || !hex(current.moduleDigest) || !hex(current.companionDigest) || !hex(current.requestKey)
-      || (current.packagingSchema !== undefined && (current.packagingSchema !== 1 || !hex(current.requirementsDigest)))) {
+  if (current.downloadUrl && priorAssets[v.id] === current.sha256 && !current.packagingSchema) return ready(current);
+  if (!current.downloadUrl || !hex(current.moduleDigest) || !hex(current.requestKey)
+      || current.packagingSchema !== 1 || !hex(current.companionDigest) || !hex(current.requirementsDigest)) {
     return { status: "changed", variant: v.id, message: "A verified download is not yet available." };
   }
   return ready(current);
@@ -233,6 +246,7 @@ async function start(cfg, app, v, expectedModule) {
   ]);
   const records = files.data || {};
   const current = currentVariant(v, records);
+  if (priorModules.has(module.sha) && priorAssets[v.id] === current.sha256 && current.downloadUrl) return ready(current);
   if (expectedModule && module.sha !== expectedModule) {
     return { status: "changed", variant: v.id, message: "The requested module is not the current release." };
   }
@@ -384,5 +398,5 @@ function handler(action) {
   };
 }
 
-module.exports = { version, build: handler("build"), prepare: handler("prepare"), status: handler("status"),
+module.exports = { version, prepared, build: handler("build"), prepare: handler("prepare"), status: handler("status"),
   download: handler("download"), entry, identity, sourceIdentity, workflowInputs };

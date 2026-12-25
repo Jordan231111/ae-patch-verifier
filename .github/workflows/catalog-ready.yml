@@ -76,6 +76,7 @@ jobs:
           TEMPLATE_KEY_PASS: ${{ secrets.TEMPLATE_KEY_PASS }}
           TEMPLATE_CERT_SHA256: ${{ vars.TEMPLATE_CERT_SHA256 }}
           GH_TOKEN: ${{ github.token }}
+          AE_MODULE_REPO: ${{ secrets.AE_MODULE_REPO }}
           MODULE_READ_TOKEN: ${{ secrets.AE_MODULE_REPO_TOKEN }}
           GPLAYDL_JP_EMAIL: ${{ secrets.GPLAYDL_JP_EMAIL }}
           GPLAYDL_GLOBAL_EMAIL: ${{ secrets.GPLAYDL_GLOBAL_EMAIL }}

@@ -1,147 +1,38 @@
-const crypto = require("crypto");
-const { recipe } = require("../_shared/recipes.js");
-const {
-  config,
-  normalizeModuleSource,
-  moduleFilenamePart,
-  githubJson,
-  resolveModuleCommit
-} = require("../_shared/github.js");
-const { resolveBuildVersion } = require("../_shared/googleplay.js");
-
-const GAMES = {
-  global: {
-    packageName: "games.wfs.anothereden",
-    defaultName: "AnotherEden_Global",
-    playCountry: "us",
-    playLanguage: "en",
-    playLocale: "en-US"
-  },
-  japan: {
-    packageName: "net.wrightflyer.anothereden",
-    defaultName: "AnotherEden_Japan",
-    playCountry: "jp",
-    playLanguage: "ja",
-    playLocale: "ja-JP"
-  }
-};
-
-function targetFor() {
-  return { architecture: "arm64-v8a", runtimeTarget: "phone-arm64", label: "ARM64 phone or emulator" };
-}
-
-async function dispatchGithubBuild({ region, moduleVariant, moduleSource }) {
-  const cfg = config();
-  if (!cfg.githubOwner || !cfg.githubRepo) {
-    throw new Error("GitHub builder repository is not configured");
-  }
-
-  const game = GAMES[region] || GAMES.global;
-  const target = targetFor(moduleSource);
-  const releaseLookup = resolveBuildVersion(game.packageName, {
-    country: game.playCountry,
-    language: game.playLanguage
-  });
-  const [moduleCommit, release] = await Promise.all([
-    resolveModuleCommit(cfg, moduleSource, {
-      preferPrebuilt: true,
-      requireAsset: `app-${moduleVariant}.apk`
-    }),
-    releaseLookup
-  ]);
-
-  if (!moduleCommit.prebuilt) {
-    const error = new Error("The precompiled module is not ready yet. Retry after module CI finishes.");
-    error.statusCode = 503;
-    throw error;
-  }
-
-  const nonce = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
-  const filename = `${game.defaultName}_${release.versionName}_LSPatched_Ashfur${moduleFilenamePart(moduleSource)}_${moduleVariant}_${moduleCommit.shortSha}.apks`;
-  await githubJson(
-    cfg,
-    "POST",
-    `/repos/${cfg.githubOwner}/${cfg.githubRepo}/actions/workflows/${encodeURIComponent(cfg.githubWorkflow)}/dispatches`,
-    {
-      ref: cfg.githubRef,
-      inputs: {
-        region,
-        variant: moduleVariant,
-        moduleSource,
-        moduleDigest: moduleCommit.assetDigest || "",
-        expectedRecipe: recipe("anothereden"),
-        moduleSha: moduleCommit.sha,
-        moduleRef: moduleCommit.ref,
-        packageName: game.packageName,
-        architecture: target.architecture,
-        runtimeTarget: target.runtimeTarget,
-        sourceKind: release.source,
-        expectedVersionCode: release.versionCode ? String(release.versionCode) : "0",
-        expectedVersionName: release.versionName,
-        playLocale: game.playLocale,
-        nonce
-      }
-    }
-  );
-
-  return {
-    nonce,
-    filename,
-    packageName: game.packageName,
-    architecture: target.architecture,
-    runtimeTarget: target.runtimeTarget,
-    targetLabel: target.label,
-    versionCode: release.versionCode,
-    versionName: release.versionName,
-    source: release.source,
-    moduleSource,
-    moduleShortSha: moduleCommit.shortSha,
-    moduleRef: moduleCommit.ref,
-    region,
-    moduleVariant
-  };
-}
+// Keep the legacy selectors while serving the same immutable download as the catalog.
+const { config } = require("../_shared/github.js");
+const { entry, prepared } = require("../../server/catalog/requests.js");
 
 module.exports = async function handler(req, res) {
+  res.setHeader("content-type", "application/json");
+  res.setHeader("cache-control", "no-store");
   if (req.method !== "POST") {
     res.statusCode = 405;
     res.setHeader("allow", "POST");
-    res.end("Method Not Allowed");
-    return;
+    return res.end();
   }
-
-  res.setHeader("content-type", "application/json");
-  res.setHeader("cache-control", "no-store");
-
+  let body;
+  try { body = typeof req.body === "string" ? JSON.parse(req.body) : req.body; }
+  catch { res.statusCode = 400; return res.end(JSON.stringify({ message: "Invalid JSON" })); }
+  if (body?.moduleSource && body.moduleSource !== "main") {
+    res.statusCode = 422;
+    return res.end(JSON.stringify({ message: "Only ARM64 phones and ARM64 emulators are supported." }));
+  }
+  const region = body?.region === "japan" ? "japan" : "global";
+  const moduleVariant = body?.moduleVariant === "debug" ? "debug" : "release";
+  const { variant } = entry(`anothereden-${region}-arm64-${moduleVariant}`);
   try {
-    const cfg = config();
-    if (cfg.builderMode !== "github") {
-      res.statusCode = 409;
-      res.end(JSON.stringify({ message: "Direct Google Play builds require the GitHub builder" }));
-      return;
+    const result = await prepared(config(), variant);
+    if (result.status === "ready") {
+      res.statusCode = 200;
+      return res.end(JSON.stringify({ ...result, mode: "github", region, moduleVariant, moduleSource: "main",
+        versionName: result.version, packageName: variant.packageName, architecture: variant.architecture,
+        runtimeTarget: "phone-arm64", moduleShortSha: result.moduleSha?.slice(0, 7),
+        filename: result.downloadUrl.split("/").pop() }));
     }
-    const body = typeof req.body === "object" && req.body !== null
-      ? req.body
-      : JSON.parse(req.body || "{}");
-    if (body.moduleSource && body.moduleSource !== "main") {
-      res.statusCode = 422;
-      return res.end(JSON.stringify({ message: "Only ARM64 phones and ARM64 emulators are supported." }));
-    }
-    const region = body.region === "japan" ? "japan" : "global";
-    const moduleVariant = body.moduleVariant === "debug" ? "debug" : "release";
-    const moduleSource = normalizeModuleSource(body.moduleSource);
-    const dispatched = await dispatchGithubBuild({ region, moduleVariant, moduleSource });
-    res.statusCode = 202;
-    res.end(JSON.stringify({
-      mode: "github",
-      ...dispatched,
-      statusUrl: `/api/lspatch/status?nonce=${encodeURIComponent(dispatched.nonce)}`,
-      downloadUrl: `/api/lspatch/download?nonce=${encodeURIComponent(dispatched.nonce)}`
-    }));
-  } catch (error) {
-    const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
-    if (statusCode === 503) res.setHeader("retry-after", "300");
-    res.statusCode = statusCode;
-    res.end(JSON.stringify({ message: error.message }));
+  } catch {
+    // Keep upstream details private. A download request never starts a build.
   }
+  res.statusCode = 503;
+  res.setHeader("retry-after", "300");
+  res.end(JSON.stringify({ message: "The precompiled module is not ready yet. Retry after verification." }));
 };
