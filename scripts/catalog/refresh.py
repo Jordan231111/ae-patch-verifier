@@ -48,13 +48,34 @@ def private_file(args, env, dest, expected):
         raise ValueError("Private build input checksum mismatch")
 
 
-def download_companion(destination):
-    selected = INPUTS["aeLogin"]["companion"]
+def download_companion(destination, selected):
     with urllib.request.urlopen(selected["url"], timeout=100) as response, destination.open("wb") as stream:
         shutil.copyfileobj(response, stream)
     if digest(destination) != selected["sha256"]:
         raise ValueError("The companion differs from the selected recipe")
     return ["--google-companion", destination]
+
+
+def queue_tools(pool, packager, env, tools):
+    tools.mkdir()
+    downloads = []
+    for name, fingerprint in packager["files"].items():
+        route = f'repos/{packager["repository"]}/contents/tools/{name}?ref={packager["commit"]}'
+        downloads.append(pool.submit(private_file, ["api", route, "-H", "Accept: application/vnd.github.raw+json"],
+                                     env, tools / name, fingerprint))
+    return downloads
+
+
+def stage_patcher(root):
+    patcher = INPUTS["anotherEdenPatcher"]
+    if digest(ROOT / patcher["file"]) != patcher["sha256"]:
+        raise ValueError("The checkout patcher differs from the selected recipe")
+    patcher_dir = root / "artifacts/lspatch"
+    patcher_dir.mkdir(parents=True)
+    shutil.copyfile(ROOT / patcher["file"], patcher_dir / Path(patcher["file"]).name)
+    helper = root / "tools/download-lspatch.sh"
+    helper.chmod(0o700)
+    subprocess.run([helper], env=child_env(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=100)
 
 
 def verified_originals(package, target, root, source_signer, locale):
@@ -107,15 +128,23 @@ def build_grand_summoners(target, variant, root, output, identity):
     spec = INPUTS["grandsummoners"]
     sha, checksum, tag, asset = module_release(target, spec)
     patcher = INPUTS["anotherEdenPatcher"]
-    recipe = "/".join((patcher["sha256"], INPUTS["sharedSigning"]["certificateSha256"]))
+    recipe = "/".join((patcher["sha256"], INPUTS["sharedSigning"]["certificateSha256"],
+                       spec["packager"]["commit"], spec["companion"]["sha256"]))
     if target.get("recipe") != recipe:
         raise ValueError("The requested module or signing recipe changed")
     module = root / "app-release.apk"
     started = time.monotonic()
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    env = {**child_env(), "GH_TOKEN": os.environ["MODULE_READ_TOKEN"]}
+    with ThreadPoolExecutor(max_workers=6) as pool:
         original = pool.submit(download_original, variant["packageName"], target, root, "ja-JP")
-        private_file(["release", "download", tag, "-R", spec["repository"], "-p", asset, "-O", "-"],
-                     {**child_env(), "GH_TOKEN": os.environ["MODULE_READ_TOKEN"]}, module, checksum)
+        companion = pool.submit(download_companion, root / "companion.apk", spec["companion"])
+        prebuilt = pool.submit(private_file, ["release", "download", tag, "-R", spec["repository"],
+                                              "-p", asset, "-O", "-"], env, module, checksum)
+        for download in queue_tools(pool, spec["packager"], env, root / "tools"):
+            download.result()
+        stage_patcher(root)
+        prebuilt.result()
+        companion_args = companion.result()
         source = original.result()
     manifest = json.loads((source / "manifest.json").read_bytes())
     if target["version"] not in ("unknown", manifest["version_name"]) or (
@@ -125,9 +154,12 @@ def build_grand_summoners(target, variant, root, output, identity):
     prepared = time.monotonic()
     print(f"Original app and signed prebuilt ready in {prepared - started:.2f}s.", flush=True)
     signing = signer_env(identity)
+    # The pinned producer also checks its local distribution certificate file.
+    (root / "gradle").mkdir()
+    (root / "gradle/signing-certificate.sha256").write_text(signing["TEMPLATE_CERT_SHA256"] + "\n")
     subprocess.run([sys.executable, ROOT / "scripts/catalog/build_apks.py", "--app", "grandsummoners",
                     "--source", source, "--source-kind", kind, "--module", module, "--module-sha", sha,
-                    "--module-digest", checksum,
+                    "--module-digest", checksum, *companion_args,
                     "--patcher", ROOT / patcher["file"], "--output", output,
                     "--sdk", Path(os.environ["ANDROID_HOME"]) / "build-tools/37.0.0",
                     "--version-code", str(manifest["version_code"]), "--version-name", manifest["version_name"],
@@ -135,7 +167,7 @@ def build_grand_summoners(target, variant, root, output, identity):
                    check=True, env=signing, timeout=480)
     print(f"Signed bundle produced in {time.monotonic() - prepared:.2f}s.", flush=True)
     return {"moduleDigest": checksum, "moduleSha": sha, "moduleVersion": module_version(module),
-            "recipe": recipe, "loaderBuild": patcher["build"]}
+            "recipe": recipe, "loaderBuild": patcher["build"], "companionDigest": spec["companion"]["sha256"]}
 
 
 def build_private(target, variant, root, output, identity):
@@ -148,7 +180,6 @@ def build_private(target, variant, root, output, identity):
     env = {**child_env(), "GH_TOKEN": os.environ["MODULE_READ_TOKEN"]}
     module = root / "module.apk"
     tools = root / "tools"
-    tools.mkdir()
     packager = spec["packager"]
     selected_recipe = [INPUTS["anotherEdenPatcher"]["sha256"],
                        INPUTS["sharedSigning"]["certificateSha256"], packager["commit"]]
@@ -163,24 +194,11 @@ def build_private(target, variant, root, output, identity):
                                 "ja-JP" if variant.get("region") == "japan" else "en-US")
         prebuilt = pool.submit(private_file, ["release", "download", module_tag,
                               "-R", spec["repository"], "-p", module_asset, "-O", "-"], env, module, module_digest)
-        companion = pool.submit(download_companion, root / "companion.apk") if target["app"] == "epicconquest" else None
-        downloads = []
-        for name, fingerprint in packager["files"].items():
-            route = f'repos/{packager["repository"]}/contents/tools/{name}?ref={packager["commit"]}'
-            downloads.append(pool.submit(private_file, ["api", route, "-H", "Accept: application/vnd.github.raw+json"],
-                                         env, tools / name, fingerprint))
-        for download in downloads:
+        companion = (pool.submit(download_companion, root / "companion.apk", INPUTS["aeLogin"]["companion"])
+                     if target["app"] == "epicconquest" else None)
+        for download in queue_tools(pool, packager, env, tools):
             download.result()
-        # Both producer tools verify and reuse this exact offline patcher.
-        patcher = INPUTS["anotherEdenPatcher"]
-        if digest(ROOT / patcher["file"]) != patcher["sha256"]:
-            raise ValueError("The checkout patcher differs from the selected recipe")
-        patcher_dir = root / "artifacts/lspatch"
-        patcher_dir.mkdir(parents=True)
-        shutil.copyfile(ROOT / patcher["file"], patcher_dir / Path(patcher["file"]).name)
-        helper = tools / "download-lspatch.sh"
-        helper.chmod(0o700)
-        subprocess.run([helper], env=child_env(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=100)
+        stage_patcher(root)
         prebuilt.result()
         apks = originals.result()
         if companion:

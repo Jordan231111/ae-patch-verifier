@@ -37,8 +37,11 @@ test("a Japanese edition uses the shared workflow and the precompiled module dig
   assert.equal(gs.moduleRef, "main");
   assert.equal(gs.moduleAsset, "app-release.apk");
   const mod = { sha: "b".repeat(40), assetDigest: "c".repeat(64), recipe: recipe(app.id) };
+  const oldRecipe = [inputs.anotherEdenPatcher.sha256, variant.signer].join("/");
+  assert.equal(mod.recipe, [oldRecipe, gs.packager.commit, gs.companion.sha256].join("/"));
   const source = { source: "google-play", versionName: "4.5.0", updatedAt: 1234 };
   const key = identity(variant, source, mod);
+  assert.notEqual(key, identity(variant, source, { ...mod, recipe: oldRecipe }));
   const candidate = { key, variant: variant.id, module: mod.sha, moduleDigest: mod.assetDigest };
   assert.notEqual(key, identity(variant, { ...source, updatedAt: 1235 }, mod));
   assert.notEqual(key, identity(variant, source, { ...mod, sha: "a".repeat(40) }));

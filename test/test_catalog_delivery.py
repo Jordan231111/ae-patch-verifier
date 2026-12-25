@@ -22,9 +22,11 @@ class DeliveryChecks(unittest.TestCase):
         self.root = Path(workspace.name)
         self.spec = refresh.INPUTS["grandsummoners"]
         self.variant = next(a for a in refresh.CATALOG if a["id"] == "grandsummoners")["variants"][0]
+        self.legacy_recipe = refresh.INPUTS["anotherEdenPatcher"]["sha256"] + "/" + self.variant["signer"]
         self.target = dict(app="grandsummoners", version="4.5.1", code=1434,
-                           module="a" * 40, moduleDigest="b" * 64, recipe=refresh.INPUTS["anotherEdenPatcher"]["sha256"]
-                           + "/" + self.variant["signer"])
+                           module="a" * 40, moduleDigest="b" * 64,
+                           recipe="/".join((self.legacy_recipe, self.spec["packager"]["commit"],
+                                            self.spec["companion"]["sha256"])))
 
     def test_new_build_uses_japanese_store_and_exact_private_release_without_compiling(self):
         play = self.root / "play"
@@ -34,35 +36,76 @@ class DeliveryChecks(unittest.TestCase):
         (play / "source.env").write_text("SOURCE_KIND=google-play\n")
         env = {"MODULE_READ_TOKEN": "fixture", "ANDROID_HOME": "/sdk"}
         signer = {"TEMPLATE_CERT_SHA256": self.variant["signer"]}
+        companion_path = self.root / "companion.apk"
         with patch.dict(os.environ, env), patch.object(refresh, "signer_env", return_value=signer), \
+                patch.object(refresh, "stage_patcher"), \
+                patch.object(refresh, "download_companion", return_value=["--google-companion", companion_path]) as login, \
                 patch.object(refresh, "download_original", return_value=play) as obtain, \
                 patch.object(refresh, "badging", return_value=("module", "1.2.3", 42, "", 29)), \
                 patch.object(refresh, "private_file") as private, patch.object(refresh.subprocess, "run") as build:
             info = refresh.build_private(self.target, self.variant, self.root, self.root / "out.apks", None)
             obtain.assert_called_once_with(self.variant["packageName"], self.target, self.root, "ja-JP")
-            self.assertEqual(private.call_args.args[0], ["release", "download", "module-" + self.target["module"],
+            release, = [call.args for call in private.call_args_list if call.args[0][0] == "release"]
+            self.assertEqual(release[0], ["release", "download", "module-" + self.target["module"],
                              "-R", self.spec["repository"], "-p", "app-release.apk", "-O", "-"])
-            self.assertEqual(private.call_args.args[-1], self.target["moduleDigest"])
+            self.assertEqual(release[-1], self.target["moduleDigest"])
+            login.assert_called_once_with(companion_path, self.spec["companion"])
+            self.assertEqual(info["companionDigest"], self.spec["companion"]["sha256"])
+            self.assertEqual({call.args[2].name: call.args[3] for call in private.call_args_list
+                              if call.args[0][0] == "api"}, self.spec["packager"]["files"])
             self.assertEqual(info["moduleDigest"], self.target["moduleDigest"])
             self.assertEqual(info["moduleSha"], self.target["module"])
             self.assertEqual(info["moduleVersion"], "1.2.3")
             self.assertEqual(build.call_args.kwargs["env"], signer)
             args = build.call_args.args[0]
+            self.assertEqual(args[args.index("--google-companion") + 1], companion_path)
             self.assertEqual(args[args.index("--module-digest") + 1], self.target["moduleDigest"])
             self.assertEqual(args[args.index("--source-kind") + 1], "google-play")
             self.assertEqual(args[args.index("--source-cert") + 1], self.spec["sourceSigner"])
             self.assertEqual(args[args.index("--app") + 1], "grandsummoners")
             self.assertEqual(build_apks.HOSTS["grandsummoners"][0], self.variant["packageName"])
+            retry = self.root / "retry"
+            retry.mkdir()
             with self.assertRaisesRegex(ValueError, "source release changed"):
-                refresh.build_private(dict(self.target, code=1), self.variant, self.root, self.root / "out.apks", None)
+                refresh.build_private(dict(self.target, code=1), self.variant, retry, retry / "out.apks", None)
             self.assertEqual(build.call_count, 1)
 
     def test_changed_prebuilt_or_recipe_cannot_start_delivery(self):
         with patch.object(refresh, "download_original") as download:
+            with self.assertRaisesRegex(ValueError, "recipe changed"):
+                refresh.build_private(dict(self.target, recipe=self.legacy_recipe), self.variant, self.root,
+                                      self.root / "out.apks", None)
             for key in ["recipe", "module", "moduleDigest", "moduleTag", "moduleAsset"]:
                 with self.assertRaisesRegex(ValueError, "module"):
                     refresh.build_private(dict(self.target, **{key: "wrong"}), self.variant, self.root, self.root / "out.apks", None)
             download.assert_not_called()
+
+    def test_grand_summoners_refuses_missing_or_changed_companion_before_signing(self):
+        wrong = self.root / "wrong.apk"
+        wrong.write_bytes(b"wrong companion")
+        with patch.object(build_apks, "run") as package:
+            for companion in (None, wrong):
+                with self.assertRaisesRegex(ValueError, "companion"):
+                    build_apks.prepare_grand_summoners_base(self.root / "module.apk", self.root / "base.apk",
+                                                           companion, self.root / "out.apk", self.root, self.variant["signer"])
+            package.assert_not_called()
+
+    def test_unprepared_base_is_never_copied_to_the_bundle(self):
+        work = self.root
+        dummy = work / "input.apk"
+        dummy.write_bytes(b"fixture")
+        sha = bundle.digest(dummy)
+        spec = dict(self.spec, packager={"files": {}}, companion=dict(self.spec["companion"], sha256=sha))
+        with zipfile.ZipFile(work / "host.apks", "w") as archive:
+            archive.writestr("base.apk", b"unprepared")
+        receipt = dict(bundle_sha256=bundle.digest(work / "host.apks"), module_sha256=sha,
+                       original_base_sha256=sha, certificate_sha256=self.variant["signer"])
+        (work / "host.json").write_text(json.dumps(receipt))
+        with patch.object(build_apks, "GS_INPUTS", spec), patch.object(build_apks, "run"):
+            with self.assertRaisesRegex(ValueError, "authentication receipt"):
+                build_apks.prepare_grand_summoners_base(dummy, dummy, dummy, work / "out.apk", work,
+                                                       self.variant["signer"])
+        self.assertFalse((work / "out.apk").exists())
 
     def test_legacy_workshop_release_must_match_the_selected_digest(self):
         rust = refresh.INPUTS["rustaxion"]

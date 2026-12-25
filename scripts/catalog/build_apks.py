@@ -22,7 +22,7 @@ HOSTS = {
 }
 PACKAGE, MODULE, _ = HOSTS["allrelic"]
 PATCHER_SHA256 = "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165"
-
+GS_INPUTS = json.loads(Path(__file__).with_name("inputs.json").read_bytes())["grandsummoners"]
 
 
 def require(condition, message):
@@ -118,6 +118,37 @@ def verify_embedded(base, source_base, module, module_id):
                         f"Embedded input changed: {entry}")
 
 
+def prepare_grand_summoners_base(module, original, companion, dest, work, host_certificate):
+    # Keep the host-specific sign-in contract in the module's reviewed producer.
+    # It verifies the final manifest, loader, embedded original and module before
+    # returning the signed base. Re-aligning it here would break shared ZIP entries.
+    selected = GS_INPUTS["companion"]
+    require(companion and companion.is_file() and sha256(companion) == selected["sha256"],
+            "Missing or changed Grand Summoners companion")
+    tools = module.parent / "tools"
+    for name, fingerprint in GS_INPUTS["packager"]["files"].items():
+        require(sha256(tools / name) == fingerprint, "Grand Summoners producer checksum mismatch")
+    archive, receipt = work / "host.apks", work / "host.json"
+    run(sys.executable, tools / "package-lspatch.py", "--module", module, "--google-companion", companion,
+        "--output", archive, "--receipt", receipt, original)
+    result = json.loads(receipt.read_bytes())
+    auth = result.get("google_auth") or {}
+    require(result.get("bundle_sha256") == sha256(archive)
+            and result.get("original_base_sha256") == sha256(original)
+            and result.get("module_sha256") == sha256(module)
+            and result.get("certificate_sha256") == host_certificate
+            and auth.get("provider") == selected["package"]
+            and auth.get("companion_sha256") == selected["sha256"]
+            and auth.get("companion_certificate_sha256") == host_certificate
+            and auth.get("publisher_certificate_sha256") == GS_INPUTS["sourceSigner"],
+            "Grand Summoners authentication receipt mismatch")
+    with zipfile.ZipFile(archive) as bundle:
+        require(len(bundle.namelist()) == 1 and bundle.namelist()[0].endswith(".apk"),
+                "Expected one prepared Grand Summoners base")
+        with bundle.open(bundle.namelist()[0]) as src, dest.open("xb") as output:
+            shutil.copyfileobj(src, output)
+
+
 def build(args):
     package_name, module_id, library = HOSTS[args.app]
     signing = signing_environment()
@@ -182,9 +213,11 @@ def build(args):
         normalized = {**manifest, "split_apks": [], "split_configs": []}
         normalized.pop("icon", None)
 
-        def sign_split(split):
-            name = "base.apk" if split["id"] == "base" else split["file"]
-            original = source / split["file"]
+        def patch_and_sign(split, name, original):
+            if split["id"] == "base" and args.app == "grandsummoners":
+                prepare_grand_summoners_base(module, original, args.google_companion,
+                                             bundle / name, work, host_certificate)
+                return
             if split["id"] == "base":
                 run("java", "-cp", patcher, Path(__file__).resolve().parents[1] / "RunLspatch.java", patcher, key,
                     source / base_name, "-m", module, "-o", work / "patched", "-l", "2", "-f")
@@ -196,6 +229,10 @@ def build(args):
             run(apksigner, "sign", "--v4-signing-enabled", "false", "--alignment-preserved", "true",
                 "--ks", key, "--ks-pass", "env:TEMPLATE_KS_PASS", "--ks-key-alias", signing["TEMPLATE_KEY_ALIAS"], "--key-pass", "env:TEMPLATE_KEY_PASS",
                 "--out", bundle / name, aligned)
+
+        def sign_split(split):
+            name = "base.apk" if split["id"] == "base" else split["file"]
+            patch_and_sign(split, name, source / split["file"])
             certificate(apksigner, bundle / name, host_certificate)
             identity = badging(aapt, bundle / name)
             require(identity.get("name") == package_name and identity.get("versionCode") == args.version_code
@@ -219,7 +256,8 @@ def build(args):
             normalized["split_apks"].append({"file": name, "id": split["id"]})
             if split["id"] != "base":
                 normalized["split_configs"].append(split["id"])
-        verify_embedded(bundle / "base.apk", source / base_name, module, module_id)
+        if args.app == "allrelic":
+            verify_embedded(bundle / "base.apk", source / base_name, module, module_id)
         normalized["total_size"] = sum(p.stat().st_size for p in bundle.glob("*.apk"))
         (bundle / "manifest.json").write_text(json.dumps(normalized, ensure_ascii=False) + "\n")
         info = {"schema": 1, "packageName": package_name, "architecture": "arm64-v8a",
@@ -229,6 +267,8 @@ def build(args):
                 "sourceCertSha256": args.source_cert, "hostCertSha256": host_certificate,
                 "lspatchSha256": PATCHER_SHA256, "api": 102, "runtimeValidated": False,
                 "apks": {p.name: sha256(p) for p in sorted(bundle.glob("*.apk"))}}
+        if args.app == "grandsummoners":
+            info["companionSha256"] = sha256(args.google_companion)
         (bundle / "build-info.json").write_text(json.dumps(info, indent=2) + "\n")
         pending = work / "download.apks"
         with zipfile.ZipFile(pending, "w", compression=zipfile.ZIP_STORED) as archive:
@@ -244,6 +284,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", choices=HOSTS, default="allrelic")
     parser.add_argument("--module-digest")
+    parser.add_argument("--google-companion", type=Path)
     parser.add_argument("--source-kind", choices=["google-play", "apkpure"], required=True)
     for name in ["source", "module", "patcher", "output", "sdk", "module-sha", "version-code", "version-name",
                  "source-cert", "module-cert"]:

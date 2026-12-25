@@ -12,7 +12,7 @@ The app library shows the current version of each selected Android package. Conc
 
 Every on-demand edition resolves the newest commit on its configured branch with a published `module-<full commit SHA>` release, the requested APK and a SHA-256 digest. The commit and digest both participate in the download cache key. Publishing a signed module refreshes the next download even if the game version stays the same. A build that passes CI without publishing an APK does not change the download.
 
-- Grand Summoners JP uses the Japanese Play release of `jp.goodsmile.grandsummoners_android` and the signed native `app-release.apk` from Grand Summoners Tools.
+- Grand Summoners JP uses the Japanese Play release of `jp.goodsmile.grandsummoners_android` and the signed native `app-release.apk` from Grand Summoners Tools. Its private packager prepares the base with the [MicroG RE companion](https://github.com/Jordan231111/MicroG-RE/releases/tag/7.6.4). Install the companion separately. Changing the pinned packager commit or companion digest triggers a fresh build on the next download.
 - Another Eden uses GPlayDL with the US account for Global and the Japanese account for Japan. Release and debug module editions are separate assets.
 - Epic Conquest 2 and Rust Axion use `app-release.apk`. Older Rust Axion releases also support `module.apk` under `workshop-input-<digest prefix>` when the release targets a full branch commit and the digest matches.
 - Wizardry Variants Daphne uses the signed Japanese Play ARM64 release and the newest completed `app-lsposed-release.apk`. The bundle stores the verified APKs directly to shorten packaging.

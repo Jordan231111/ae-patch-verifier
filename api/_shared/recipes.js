@@ -5,6 +5,7 @@ function recipe(app) {
   if (app === "anothereden") return [...shared, inputs.aeLogin.companion.sha256,
     inputs.aeLogin.preparation.sha256, `prepare-v${inputs.aeLogin.preparation.schema}`].join("/");
   if (inputs[app]?.packager) shared.push(inputs[app].packager.commit);
+  if (inputs[app]?.companion) shared.push(inputs[app].companion.sha256);
   if (app === "epicconquest") shared.push(inputs.aeLogin.companion.sha256);
   return shared.join("/");
 }
