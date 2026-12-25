@@ -1,0 +1,33 @@
+name: Check prepared Workshop editions
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/catalog/inputs.json
+      - scripts/catalog/module_engine.py
+      - scripts/catalog/build_apks.py
+      - api/_shared/recipes.js
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-workshop-editions
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/catalog
+            api/_shared
+      - name: Check store, module and packaging inputs
+        run: node scripts/catalog/prewarm.js
