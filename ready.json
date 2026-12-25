@@ -135,14 +135,15 @@
     "versionCode": 1434
   },
   "onceworld-arm64-release": {
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-onceworld-arm64-release-46c6890faf26e3c4962d/onceworld-arm64-release-3.1.1.apks",
-    "moduleSha": "81f24f1c4e2746f352b795b0a3740fadac928908",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-onceworld-arm64-release-28280eda834187107277/onceworld-arm64-release-3.1.1.apks",
+    "moduleDigest": "0c00fabc2c776722abaa996caeeb184642066c76045c7663d312e9aa65182a9a",
+    "moduleSha": "b6e596b18e55c8c65244419729567b700516397b",
     "recipe": "d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "requestKey": "88ffd02c312a4cc98c33c2bf5d2d62b1202449f4058bb9e5350d1533844b9293",
-    "sha256": "46c6890faf26e3c4962d7ce7dc9c7f2622e6d566ebfeae69861c65fa94e7479c",
+    "requestKey": "5834eabd6dec57c1096d8ada403c8f1899d7bf07bee78a2102dc987773eed7f1",
+    "sha256": "28280eda834187107277ffa379642968092065f277f57cca0ecafc91449362c8",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
     "sizeBytes": 291392798,
-    "updatedAt": "2026-12-04T13:43:08Z",
+    "updatedAt": "2026-12-25T16:54:39Z",
     "version": "3.1.1",
     "versionCode": 160
   },
