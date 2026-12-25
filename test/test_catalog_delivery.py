@@ -73,6 +73,19 @@ class DeliveryChecks(unittest.TestCase):
                 refresh.build_private(dict(self.target, code=1), self.variant, retry, retry / "out.apks", None)
             self.assertEqual(build.call_count, 1)
 
+    def test_serialized_build_can_advance_only_if_the_request_is_still_current(self):
+        target = dict(variant=self.variant["id"], previous="old", key="selected")
+        with patch.object(refresh, "current_request", return_value=True) as active:
+            self.assertEqual(refresh.previous_digest(target, {"sha256": "old"}, True), "old")
+            active.assert_not_called()
+            self.assertEqual(refresh.previous_digest(target, {"sha256": "completed"}, True), "completed")
+            active.assert_called_once_with(self.variant["id"], "selected")
+            with self.assertRaises(ValueError):
+                refresh.previous_digest(target, {"sha256": "completed"}, False)
+            active.return_value = False
+            with self.assertRaises(ValueError):
+                refresh.previous_digest(target, {"sha256": "completed"}, True)
+
     def test_changed_prebuilt_or_recipe_cannot_start_delivery(self):
         with patch.object(refresh, "download_original") as download:
             with self.assertRaisesRegex(ValueError, "recipe changed"):
@@ -89,7 +102,7 @@ class DeliveryChecks(unittest.TestCase):
         with patch.object(build_apks, "run") as package:
             for companion in (None, wrong):
                 with self.assertRaisesRegex(ValueError, "companion"):
-                    build_apks.prepare_microg_set(self.spec, self.root / "module.apk", self.root / "base.apk",
+                    build_apks.prepare_host_set(self.spec, self.root / "module.apk", self.root / "base.apk",
                                                    companion, self.root / "out.apk", self.root, self.variant["signer"], parts={}, descriptor_sha="e" * 64)
             package.assert_not_called()
 
@@ -102,11 +115,12 @@ class DeliveryChecks(unittest.TestCase):
         with zipfile.ZipFile(work / "host.apks", "w") as archive:
             archive.writestr("base.apk", b"unprepared")
         receipt = dict(bundle_sha256=bundle.digest(work / "host.apks"), module_sha256=sha,
-                       original_base_sha256=sha, certificate_sha256=self.variant["signer"])
+                       original_base_sha256=sha, certificate_sha256=self.variant["signer"],
+                       packaging_schema=1, signature_level=2, requirements_sha256="e" * 64)
         (work / "host.json").write_text(json.dumps(receipt))
         with patch.object(module_engine, "profile", return_value=engine), patch.object(build_apks, "run"):
             with self.assertRaisesRegex(ValueError, "authentication receipt"):
-                build_apks.prepare_microg_set(self.spec, dummy, dummy, dummy, work / "out.apk", work,
+                build_apks.prepare_host_set(self.spec, dummy, dummy, dummy, work / "out.apk", work,
                                                self.variant["signer"], parts={}, descriptor_sha="e" * 64)
         self.assertFalse((work / "out.apk").exists())
 

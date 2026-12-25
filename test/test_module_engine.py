@@ -67,6 +67,21 @@ class ModuleEngineTests(unittest.TestCase):
                 with patch.dict(settings, {key: value}):
                     self.assertNotEqual(engine.recipe(self.spec), js)
 
+    def test_java_only_and_standard_modules_require_explicit_registration(self):
+        plain = dict(self.descriptor, native=dict(host=None, module=None), requires=[])
+        with self.assertRaises(ValueError):
+            self.parse(json.dumps(plain))
+        with self.assertRaises(ValueError):
+            self.parse(json.dumps(dict(plain, requires=[self.spec["engine"]])))
+        self.spec = dict(self.spec, engine="embedded-v1", requireNativeLibraries=False)
+        self.assertEqual(self.parse(json.dumps(plain))[0], plain)
+        self.assertIsNone(engine.profile(self.spec)["companion"])
+        self.assertNotIn("app.revanced.android.gms", engine.recipe(self.spec))
+        with self.assertRaises(ValueError):
+            self.parse(json.dumps(self.descriptor))
+        self.spec = dict(self.spec, engine="microg-sign-in-v1")
+        self.assertIsNone(self.parse(json.dumps(dict(plain, requires=[self.spec["engine"]])))[0]["native"]["host"])
+
     def test_original_cache_contains_only_validated_files_and_minimal_metadata(self):
         cache = self.root / "cache"
         (self.root / "base.apk").write_bytes(b"fixture")

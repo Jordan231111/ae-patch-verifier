@@ -17,7 +17,7 @@ import time
 import urllib.request
 
 from bundle import badging, certificate, digest, verify_bundle
-from publish import bundle_name, delivery_dir, has_published_asset, ready_file
+from publish import current_request, bundle_name, delivery_dir, has_published_asset, ready_file
 import module_engine
 
 
@@ -174,7 +174,8 @@ def build_described_module(target, variant, root, output, identity):
     with ThreadPoolExecutor(max_workers=6) as pool:
         locale = "ja-JP" if variant.get("region") == "japan" else "en-US"
         original = pool.submit(original_for_module, variant["packageName"], target, root, locale)
-        companion = pool.submit(download_companion, root / "companion.apk", engine["companion"])
+        companion = (pool.submit(download_companion, root / "companion.apk", engine["companion"])
+                     if engine["companion"] else None)
         prebuilt = pool.submit(private_file, ["release", "download", tag, "-R", repository,
                                               "-p", asset, "-O", "-"], env, module, checksum)
         downloads = queue_tools(pool, engine["packager"], env, root / "tools")
@@ -187,7 +188,7 @@ def build_described_module(target, variant, root, output, identity):
         for download in downloads:
             download.result()
         stage_patcher(root)
-        companion_args = companion.result()
+        companion_args = companion.result() if companion else []
         source = original.result()
     manifest = json.loads((source / "manifest.json").read_bytes())
     if target["version"] not in ("unknown", manifest["version_name"]) or (
@@ -212,7 +213,8 @@ def build_described_module(target, variant, root, output, identity):
     print(f"Signed bundle produced in {time.monotonic() - prepared:.2f}s.", flush=True)
     cache_originals(source, manifest, kind)
     return {"moduleDigest": checksum, "moduleSha": sha, "moduleVersion": module_version(module),
-            "recipe": recipe, "loaderBuild": patcher["build"], "companionDigest": engine["companion"]["sha256"],
+            "recipe": recipe, "loaderBuild": patcher["build"],
+            **({"companionDigest": engine["companion"]["sha256"]} if engine["companion"] else {}),
             "requirementsDigest": requirements_digest, "packagingSchema": requirements["schema"]}
 
 
@@ -260,6 +262,17 @@ def build_private(target, variant, root, output, identity):
     return {"moduleSha": module_sha, "moduleDigest": module_digest, "moduleVersion": version, "recipe": selected_recipe}
 
 
+def previous_digest(target, current, background):
+    previous = target["previous"]
+    if current.get("sha256") == previous:
+        return previous
+    # A serialized job may start after the preceding recipe finished publishing.
+    # Rebase only a still-current request. The final write still uses compare-and-swap.
+    if background and current_request(target["variant"], target["key"]):
+        return current.get("sha256")
+    raise ValueError("The requested release has already changed")
+
+
 def prepare(target, existing, identity=None):
     app = next(a for a in CATALOG if a["id"] == target["app"] and not a.get("statusUrl"))
     variant = next(v for v in app["variants"] if v["id"] == target["variant"])
@@ -270,8 +283,7 @@ def prepare(target, existing, identity=None):
     if current.get("requestKey") == target["key"] and not verify_only and has_published_asset(variant["id"], current):
         print("This release is already available.")
         return
-    if current.get("sha256") != target["previous"]:
-        raise ValueError("The requested release has already changed")
+    previous = previous_digest(target, current, not verify_only and bool(INPUTS.get(app["id"], {}).get("engine")))
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         if existing:
@@ -308,7 +320,7 @@ def prepare(target, existing, identity=None):
             shutil.copyfile(output, final)
         record = {**receipt, **metadata, "requestKey": target["key"]}
         (directory / "receipt.json").write_text(json.dumps({
-            "variant": variant["id"], "previous": target["previous"], "record": record
+            "variant": variant["id"], "previous": previous, "record": record
         }))
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print(f"file={final}", file=out)

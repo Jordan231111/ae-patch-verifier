@@ -7,7 +7,7 @@ function recipe(app) {
     const { revision, signatureLevel } = inputs.moduleEngines[spec.engine];
     const { packager, companion } = inputs.moduleHost;
     return ["v1", spec.engine, revision, signatureLevel, ...shared, spec.sourceSigner, packager.commit,
-      companion.package, companion.compatibility].join("/");
+      ...(spec.engine === "embedded-v1" ? [] : [companion.package, companion.compatibility])].join("/");
   }
   if (inputs[app]?.packager) shared.push(inputs[app].packager.commit);
   return shared.join("/");

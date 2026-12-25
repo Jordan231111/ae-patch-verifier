@@ -116,18 +116,22 @@ def verify_embedded(base, source_base, module, module_id):
                         f"Embedded input changed: {entry}")
 
 
-def prepare_microg_set(spec, module, original, companion, dest, work, host_certificate,
+def prepare_host_set(spec, module, original, companion, dest, work, host_certificate,
                        *, parts, descriptor_sha):
     """Only a pinned producer may prepare the complete host. No APK supplies code."""
     engine = module_engine.profile(spec)
     selected = engine["companion"]
-    require(companion and companion.is_file() and sha256(companion) == selected["sha256"],
-            "Missing or changed MicroG companion")
+    if selected:
+        require(companion and companion.is_file() and sha256(companion) == selected["sha256"],
+                "Missing or changed MicroG companion")
+    else:
+        require(companion is None, "Unexpected companion for plain embedded module")
     tools = module.parent / "tools"
     for name, fingerprint in engine["packager"]["files"].items():
         require(sha256(tools / name) == fingerprint, "Host producer checksum mismatch")
     archive, receipt = work / "host.apks", work / "host.json"
-    run(sys.executable, "-I", tools / "package-lspatch.py", "--module", module, "--google-companion", companion,
+    options = ["--google-companion", companion] if selected else []
+    run(sys.executable, "-I", tools / "package-lspatch.py", "--module", module, *options,
         "--output", archive, "--receipt", receipt, original, *(path for path, _ in parts.values()))
     result = json.loads(receipt.read_bytes())
     auth = result.get("google_auth") or {}
@@ -137,13 +141,16 @@ def prepare_microg_set(spec, module, original, companion, dest, work, host_certi
             and result.get("certificate_sha256") == host_certificate
             and result.get("packaging_schema") == module_engine.SCHEMA
             and result.get("requirements_sha256") == descriptor_sha
-            and result.get("signature_level") == engine["signatureLevel"]
-            and auth.get("profile") == spec["engine"]
-            and auth.get("provider") == selected["package"]
-            and auth.get("companion_sha256") == selected["sha256"]
-            and auth.get("companion_certificate_sha256") == host_certificate
-            and auth.get("publisher_certificate_sha256") == spec["sourceSigner"],
-            "MicroG authentication receipt mismatch")
+            and result.get("signature_level") == engine["signatureLevel"], "Host packaging receipt mismatch")
+    if selected:
+        require(auth.get("profile") == spec["engine"]
+                and auth.get("provider") == selected["package"]
+                and auth.get("companion_sha256") == selected["sha256"]
+                and auth.get("companion_certificate_sha256") == host_certificate
+                and auth.get("publisher_certificate_sha256") == spec["sourceSigner"],
+                "MicroG authentication receipt mismatch")
+    else:
+        require("google_auth" not in result, "Unexpected host authentication metadata")
     mapping = {"base.apk": "base.apk", **{"split_" + key + ".apk": name for key, (_, name) in parts.items()}}
     with zipfile.ZipFile(archive) as bundle:
         require(sorted(bundle.namelist()) == sorted(mapping), "Prepared split set differs from the original")
@@ -155,15 +162,16 @@ def prepare_microg_set(spec, module, original, companion, dest, work, host_certi
         require(names == ["assets/lspatch/modules/" + spec["modulePackage"] + ".apk"]
                 and hashlib.sha256(base.read(names[0])).hexdigest() == sha256(module),
                 "Prepared base embeds the wrong module")
-        require(hashlib.sha256(base.read("AndroidManifest.xml")).hexdigest() == auth.get("manifest_sha256"),
-                "Prepared base has different host settings")
+        manifest_digest = hashlib.sha256(base.read("AndroidManifest.xml")).hexdigest()
+        if selected:
+            require(manifest_digest == auth.get("manifest_sha256"), "Prepared base has different host settings")
         config = json.loads(base.read("assets/lspatch/config.json"))
         require(config.get("useManager") is False and config.get("sigBypassLevel") == engine["signatureLevel"]
                 and config.get("lspConfig", {}).get("VERSION_CODE") == module_engine.INPUTS["anotherEdenPatcher"]["build"]
                 and config.get("lspConfig", {}).get("API_CODE") == 102
                 and "assets/lspatch/so/arm64-v8a/liblspatch.so" in base.namelist(),
                 "Prepared base has different loader settings")
-    return auth["manifest_sha256"]
+    return manifest_digest
 
 
 def build(args):
@@ -224,12 +232,17 @@ def build(args):
             with zipfile.ZipFile(module) as archive:
                 require(package_name in archive.read("META-INF/xposed/scope.list").decode().splitlines(),
                         "Module does not support this host")
-                require("lib/arm64-v8a/" + contract["native"]["module"] in archive.namelist(), "Missing native ARM64 module")
+                required = contract["native"]["module"]
+                if required:
+                    require("lib/arm64-v8a/" + required in archive.namelist(), "Missing native ARM64 module")
+                else:
+                    require(not any(n.startswith("lib/") and n.endswith(".so") for n in archive.namelist()),
+                            "Unexpected native payload in Java-only module")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         prebuilt = pool.submit(verify_prebuilt)
         engines = list(pool.map(verify_original, splits))
-        require(any(engines), "Required ARM64 engine is missing")
+        require(library is None or any(engines), "Required ARM64 engine is missing")
         prebuilt.result()
 
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -243,7 +256,7 @@ def build(args):
 
         if args.app in DESCRIBED:
             parts = {part["id"]: (source / part["file"], part["file"]) for part in splits if part["id"] != "base"}
-            host_manifest = prepare_microg_set(spec, module, source / base_name, args.google_companion, bundle, work,
+            host_manifest = prepare_host_set(spec, module, source / base_name, args.google_companion, bundle, work,
                                                host_certificate, parts=parts, descriptor_sha=descriptor_sha)
 
         def patch_and_sign(split, name, original):
@@ -299,8 +312,10 @@ def build(args):
                 "apks": {p.name: sha256(p) for p in sorted(bundle.glob("*.apk"))}}
         if args.app in DESCRIBED:
             info.update(hostManifestSha256=host_manifest, profile=spec["engine"],
-                        companionSha256=sha256(args.google_companion), packagingSchema=contract["schema"],
+                        packagingSchema=contract["schema"],
                         requirementsDigest=descriptor_sha, recipe=module_engine.recipe(spec))
+            if args.google_companion:
+                info["companionSha256"] = sha256(args.google_companion)
         (bundle / "build-info.json").write_text(json.dumps(info, indent=2) + "\n")
         pending = work / "download.apks"
         with zipfile.ZipFile(pending, "w", compression=zipfile.ZIP_STORED) as archive:

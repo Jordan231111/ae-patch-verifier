@@ -41,7 +41,7 @@ Regional debug and release editions reuse the same verified publisher files. The
 
 ## Adding a game
 
-Register the edition and trusted identities in `catalog.json` and `scripts/catalog/inputs.json`. Give the signed module the matching descriptor and add a release notification for the new variant. Use an existing reviewed engine when the required host and login behavior agree. The public catalog currently requires native ARM64 modules and embedded API 102. It rejects unregistered host requirements. The private releases supply data only. No host code is read from module assets.
+Register the edition and trusted identities in `catalog.json` and `scripts/catalog/inputs.json`. Give the signed module the matching descriptor and add a release notification for the new variant. Use an existing reviewed engine when the required host and login behavior agree. The current public games require native ARM64 libraries and embedded API 102. It rejects unregistered host requirements. The private releases supply data only. No host code is read from module assets.
 
 | Edition | Required profile | Signed asset |
 | --- | --- | --- |
@@ -54,3 +54,17 @@ For several supported regions, `target` is an ordered list of unique packages ma
 The producer is pinned to a reviewed [universal template](https://github.com/Jordan231111/lsposed-universal-template) revision and per-file hashes in `moduleHost`. The profile fixes the loader settings, visibility query, permissions and companion metadata. The shared worker validates original files, checks the producer receipt against the actual signed base and module, and verifies the finished split set. Register new profiles only with integration tests. A change in compatibility requires a revision bump.
 
 Repository workflows that publish a release with the built-in GitHub token call the preparation endpoint directly after publishing. The legacy Another Eden build endpoint accepts the same regional and debug selectors and returns a ready download without creating a job.
+
+## Optional integrations
+
+The template defaults to `requires: []`. Register that profile as `embedded-v1` to package
+without a companion. Its recipe excludes companion inputs. For a project with no required
+host library use `native.host: null`. A Java-only build also has `native.module: null` and
+must contain no native libraries. Set `requireNativeLibraries` to true for a catalog
+entry that always requires both libraries. The current MicroG games enforce this check.
+A new profile or an undeclared combination fails before publication.
+
+Prepared editions upload their permanent asset once. The worker checks the current
+request ID, nonce and Actions run before publication. A job that was queued while the
+previous version finished may advance the receipt only if it still owns the request.
+A compare-and-swap on the release index protects concurrent updates from other editions.

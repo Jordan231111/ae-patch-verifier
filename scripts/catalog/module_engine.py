@@ -10,24 +10,29 @@ INPUTS = json.loads(Path(__file__).with_name("inputs.json").read_bytes())
 DESCRIPTOR = "assets/packaging.json"
 MAX_DESCRIPTOR_BYTES = 16 * 1024
 SCHEMA = 1
-SUPPORTED = {"microg-sign-in-v1", "microg-credentials-v1", "microg-play-games-v1", "microg-legacy-v1"}
+SUPPORTED = {"embedded-v1", "microg-sign-in-v1", "microg-credentials-v1", "microg-play-games-v1", "microg-legacy-v1"}
 
 
 def profile(spec):
     name = spec["engine"]
     if name not in SUPPORTED:
         raise ValueError("Unsupported Workshop engine")
-    return {**INPUTS["moduleHost"], **INPUTS["moduleEngines"][name]}
+    engine = {**INPUTS["moduleHost"], **INPUTS["moduleEngines"][name]}
+    if name == "embedded-v1":
+        engine["companion"] = None
+    return engine
 
 
 def recipe(spec):
     engine = profile(spec)
     companion = engine["companion"]
     # The verified companion's package and signing certificate are embedded, never its APK.
-    return "/".join((f"v{SCHEMA}", spec["engine"], str(engine["revision"]), str(engine["signatureLevel"]),
-                     INPUTS["anotherEdenPatcher"]["sha256"], INPUTS["sharedSigning"]["certificateSha256"],
-                     spec["sourceSigner"], engine["packager"]["commit"],
-                     companion["package"], str(companion["compatibility"])))
+    fields = [f"v{SCHEMA}", spec["engine"], str(engine["revision"]), str(engine["signatureLevel"]),
+              INPUTS["anotherEdenPatcher"]["sha256"], INPUTS["sharedSigning"]["certificateSha256"],
+              spec["sourceSigner"], engine["packager"]["commit"]]
+    if companion:
+        fields.extend([companion["package"], str(companion["compatibility"])])
+    return "/".join(fields)
 
 
 def unique_object(items):
@@ -39,7 +44,7 @@ def unique_object(items):
 
 def requirements(apk, spec, variant):
     """Read a single bounded data entry. Only trusted catalog settings select code or URLs."""
-    profile(spec)
+    expected = [spec["engine"]] if profile(spec)["companion"] else []
     with zipfile.ZipFile(apk) as archive:
         names = archive.namelist()
         if len(set(names)) != len(names) or any(n.startswith("assets/host-tools/") for n in names):
@@ -61,14 +66,16 @@ def requirements(apk, spec, variant):
             or doc["architecture"] != "arm64-v8a" or doc["architecture"] != variant["architecture"]):
         raise ValueError("Module, host or ABI does not match the catalog")
     if (doc["runtime"] != {"type": "lspatch", "mode": "embedded", "api": 102}
-            or type(doc["runtime"]["api"]) is not int or doc["requires"] != [spec["engine"]]):
+            or type(doc["runtime"]["api"]) is not int or doc["requires"] != expected):
         raise ValueError("Unsupported runtime or integration requirements")
     native = doc["native"]
     if (not isinstance(native, dict) or set(native) != {"host", "module"}
-            or not all(isinstance(name, str) and re.fullmatch(r"lib[A-Za-z0-9_+.-]{1,120}\.so", name)
+            or (spec.get("requireNativeLibraries") and None in native.values())
+            or not all(name is None or isinstance(name, str) and re.fullmatch(r"lib[A-Za-z0-9_+.-]{1,120}\.so", name)
                        for name in native.values())):
         raise ValueError("Invalid native library requirements")
     return doc, hashlib.sha256(raw).hexdigest()
+
 
 def provenance(apk, commit, version):
     """Match a signed module-build receipt to the requested source revision."""

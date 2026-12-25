@@ -85,11 +85,13 @@ jobs:
           SOURCE_CACHE_HIT: ${{ steps.original.outputs.cache-hit }}
           VERIFIED_SOURCE_DIR: ${{ runner.temp }}/workshop-source
           CANDIDATE: ${{ inputs.candidate }}
+          WORKSHOP_NONCE: ${{ inputs.nonce }}
         run: python scripts/catalog/refresh.py private
       - name: Deliver the verified catalog edition
         if: steps.catalog_bundle.outputs.file != ''
         uses: ./.github/actions/deliver-catalog
         with:
+          background: ${{ fromJSON(inputs.candidate).sourceKey && 'true' || 'false' }}
           file: ${{ steps.catalog_bundle.outputs.file }}
           nonce: ${{ inputs.nonce }}
         env:

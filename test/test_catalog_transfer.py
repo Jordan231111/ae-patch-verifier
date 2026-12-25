@@ -21,6 +21,18 @@ class RawTransferTests(unittest.TestCase):
         self.variant = "rustaxion-arm64-release"
         self.name = publish.bundle_name(self.variant, self.record["version"])
 
+    def test_prepared_release_requires_current_key_nonce_and_run(self):
+        ticket = dict(key="selected", nonce="latest", runId=42)
+        with patch.dict(publish.os.environ, WORKSHOP_NONCE="latest", GITHUB_RUN_ID="42"), \
+                patch.object(publish, "read_record", return_value=(ticket, "revision")), \
+                patch.object(publish, "stage_asset") as stage:
+            self.assertTrue(publish.current_request(self.variant, "selected"))
+            for changed in (dict(nonce="other"), dict(key="old"), dict(runId=41), dict(failed=True)):
+                with patch.dict(ticket, changed):
+                    self.assertFalse(publish.current_request(self.variant, "selected"))
+                    publish.deliver(self.variant, dict(self.record, requestKey="selected", packagingSchema=1), None)
+                    stage.assert_not_called()
+
     def test_uploader_digest_must_match_before_announcement(self):
         env = {"GITHUB_RUN_ID": "10", "WORKSHOP_ARTIFACT_ID": "21", "WORKSHOP_ARTIFACT_DIGEST": "c" * 64}
         with patch.dict(publish.os.environ, env), patch.object(publish, "read_record") as read:

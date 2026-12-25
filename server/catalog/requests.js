@@ -213,28 +213,14 @@ async function joinRequest(cfg, app, variant, key, ticket) {
   return publishedReady(cfg, current, key);
 }
 
-// One-time rollout. Keep only the last checked legacy assets available until
-// their first signed descriptors have been published and verified.
-const priorAssets = {
-  "anothereden-global-arm64-debug": "6a1e336600338d5a3d322841a275ce24f789b46111e0a64f2d4ce96a5d2c4ab7",
-  "anothereden-global-arm64-release": "e820dfc30657707a938f1c31a9a490377788e2177d81191060f36248ed072b88",
-  "anothereden-japan-arm64-debug": "2e3cae3b33051d4047aeedb40680b0eff2c6bb64a8a75700e27823ddcf16be83",
-  "anothereden-japan-arm64-release": "c893509e85f71e451ec63582a57a2fba9fd5291c2766599643ead8bf20373f57",
-  "epicconquest-arm64-release": "33fd99105f18739a6a87e05270a4ec4fdf8ee7f140bca1b487b3dccc2968b4f5"
-};
-const priorModules = new Set([
-  "3cf8dd8b311a0b014d6fb65191cda25b7f425198",
-  "45d0555897e88ce2103dd24c2be14b195030c9c6",
-  "c522f6b870d2585350f18328f67928c127a3819a"
-]);
-
 async function prepared(cfg, v) {
   // Downloads never dispatch a build. Only publish.py writes verified immutable receipts.
   const current = currentVariant(v, (await readFile(cfg, "ready.json")).data);
   const hex = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-  if (current.downloadUrl && priorAssets[v.id] === current.sha256 && !current.packagingSchema) return ready(current);
+  const spec = inputs[entry(v.id)?.app.id];
+  const companion = spec?.engine === "embedded-v1" ? !current.companionDigest : hex(current.companionDigest);
   if (!current.downloadUrl || !hex(current.moduleDigest) || !hex(current.requestKey)
-      || current.packagingSchema !== 1 || !hex(current.companionDigest) || !hex(current.requirementsDigest)) {
+      || !spec?.engine || !companion || current.packagingSchema !== 1 || !hex(current.requirementsDigest)) {
     return { status: "changed", variant: v.id, message: "A verified download is not yet available." };
   }
   return ready(current);
@@ -246,7 +232,6 @@ async function start(cfg, app, v, expectedModule) {
   ]);
   const records = files.data || {};
   const current = currentVariant(v, records);
-  if (priorModules.has(module.sha) && priorAssets[v.id] === current.sha256 && current.downloadUrl) return ready(current);
   if (expectedModule && module.sha !== expectedModule) {
     return { status: "changed", variant: v.id, message: "The requested module is not the current release." };
   }

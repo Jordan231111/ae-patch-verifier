@@ -44,7 +44,8 @@
     "moduleAsset": "app-release.apk",
     "modulePackage": "com.jordan.epicconquest",
     "engine": "microg-credentials-v1",
-    "provenance": true
+    "provenance": true,
+    "requireNativeLibraries": true
   },
   "playClientLock": "50fe99f45cccc58782f0d26c557e47ca31530e6f83ed1dc73fccf1a7ccbf9805",
   "anotherEdenPatcher": {
@@ -62,7 +63,8 @@
     "moduleAsset": "app-release.apk",
     "modulePackage": "com.jordan.grandsummoners",
     "engine": "microg-sign-in-v1",
-    "sourceSigner": "75024b5049691f19a01510b7fe2f3b4b76ca7afae2a6712c119dd51c46b64850"
+    "sourceSigner": "75024b5049691f19a01510b7fe2f3b4b76ca7afae2a6712c119dd51c46b64850",
+    "requireNativeLibraries": true
   },
   "anothereden": {
     "moduleRef": "main",
@@ -71,7 +73,8 @@
     "modulePackage": "com.jordan.aepcdtrace",
     "engine": "microg-play-games-v1",
     "provenance": true,
-    "sourceSigner": "c71f2ed143755c587e2d719a762c87bf5512d134693e4ceee545874dfb4af697"
+    "sourceSigner": "c71f2ed143755c587e2d719a762c87bf5512d134693e4ceee545874dfb4af697",
+    "requireNativeLibraries": true
   },
   "moduleHost": {
     "packager": {
@@ -108,6 +111,10 @@
       "signatureLevel": 0
     },
     "microg-legacy-v1": {
+      "revision": 1,
+      "signatureLevel": 2
+    },
+    "embedded-v1": {
       "revision": 1,
       "signatureLevel": 2
     }

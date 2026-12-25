@@ -127,6 +127,15 @@ def has_published_asset(variant, record):
                and asset.get("browser_download_url") == url for asset in release.get("assets", []))
 
 
+def current_request(variant, key):
+    """Only the newest dispatch for a prepared edition may replace its receipt."""
+    ticket, _ = read_record(f"requests/{variant}.json")
+    nonce = os.environ.get("WORKSHOP_NONCE")
+    run_id = int(os.environ["GITHUB_RUN_ID"])
+    return bool(nonce and ticket.get("key") == key and ticket.get("nonce") == nonce
+                and ticket.get("runId", run_id) == run_id and not ticket.get("failed"))
+
+
 def announce(variant, record):
     run_id = int(os.environ["GITHUB_RUN_ID"])
     asset_id = int(os.environ["WORKSHOP_ARTIFACT_ID"])
@@ -187,6 +196,9 @@ def update_ready(key, record, previous_digest):
 
 
 def deliver(key, record, previous_digest):
+    if record.get("packagingSchema") and not current_request(key, record["requestKey"]):
+        print("A newer preparation superseded this download.")
+        return
     with ThreadPoolExecutor(max_workers=1) as worker:
         transfer = worker.submit(announce, key, record) if os.getenv("WORKSHOP_ARTIFACT_ID") else None
         path = delivery_dir() / bundle_name(key, record["version"])

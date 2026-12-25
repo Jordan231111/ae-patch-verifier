@@ -254,3 +254,49 @@ test("only a matching immutable signed asset can replace its own catalog entry",
   const gated = catalog.apps.find(app => app.statusUrl);
   assert.deepEqual(mergeReady(catalog, { [gated.variants[0].id]: next }).apps.find(app => app.id === gated.id), gated);
 });
+
+test("all prepared editions only read a complete receipt, even when verification is pending", async () => {
+  const records = {};
+  let reads = 0;
+  const dependencies = {
+    "node:crypto": require("node:crypto"),
+    "../../catalog.json": catalog,
+    "../../scripts/catalog/inputs.json": inputs,
+    "../../api/_shared/recipes": require("../api/_shared/recipes"),
+    "./index": { mergeReady }, "./transfer": {},
+    "../../api/_shared/googleplay": { resolveBuildVersion() { assert.fail("unexpected store lookup"); } },
+    "../../api/_shared/github": {
+      config: () => ({ githubOwner: "owner", githubRepo: "workshop" }),
+      async githubJson(_cfg, method, path) {
+        assert.equal(method, "GET");
+        assert.match(path, /\/contents\/ready\.json\?ref=workshop-ready$/);
+        reads++;
+        return { content: Buffer.from(JSON.stringify(records)).toString("base64") };
+      }
+    }
+  };
+  const module = { exports: {} };
+  runInNewContext(readFileSync(require.resolve("../server/catalog/requests"), "utf8"), {
+    module, require: id => dependencies[id], Buffer, URL, URLSearchParams, console
+  });
+  const editions = catalog.apps.filter(app => inputs[app.id]?.engine?.startsWith("microg-")).flatMap(app => app.variants);
+  assert.ok(editions.length >= 6);
+  for (const v of editions) {
+    const sha256 = "c".repeat(64);
+    const downloadUrl = "https://github.com/Jordan231111/ae-patch-verifier/releases/download/" +
+      `catalog-${v.id}-${sha256.slice(0, 20)}/${v.id}-1.2.apks`;
+    const complete = { version: "1.2", versionCode: 2, sizeBytes: 300, signer: v.signer, sha256, downloadUrl,
+      updatedAt: new Date().toISOString(), requestKey: "e".repeat(64), moduleDigest: "d".repeat(64),
+      companionDigest: "a".repeat(64), requirementsDigest: "b".repeat(64), packagingSchema: 1 };
+    for (const missing of ["packagingSchema", "requirementsDigest", "companionDigest", null]) {
+      records[v.id] = { ...complete };
+      if (missing) delete records[v.id][missing];
+      const response = { setHeader() {}, end(body) { this.body = JSON.parse(body); } };
+      await module.exports.build({ method: "POST", url: "/api/catalog/build",
+        headers: { "content-type": "application/json" }, body: { variant: v.id } }, response);
+      assert.equal(response.statusCode, missing ? 409 : 200);
+      assert.equal(response.body.downloadUrl, missing ? undefined : downloadUrl);
+    }
+  }
+  assert.equal(reads, editions.length * 4);
+});
