@@ -282,23 +282,26 @@ test("all prepared editions only read a complete receipt, even when verification
   runInNewContext(readFileSync(require.resolve("../server/catalog/requests"), "utf8"), {
     module, require: id => dependencies[id], Buffer, URL, URLSearchParams, console
   });
-  const editions = catalog.apps.filter(app => inputs[app.id]?.engine?.startsWith("microg-")).flatMap(app => app.variants);
-  assert.ok(editions.length >= 6);
+  const editions = catalog.apps.filter(app => inputs[app.id]?.engine).flatMap(app => app.variants);
+  assert.ok(editions.some(v => v.id === "summonerswar-arm64-release"));
   for (const v of editions) {
+    const embedded = inputs[entry(v.id).app.id].engine === "embedded-v1";
     const sha256 = "c".repeat(64);
     const downloadUrl = "https://github.com/Jordan231111/ae-patch-verifier/releases/download/" +
       `catalog-${v.id}-${sha256.slice(0, 20)}/${v.id}-1.2.apks`;
     const complete = { version: "1.2", versionCode: 2, sizeBytes: 300, signer: v.signer, sha256, downloadUrl,
       updatedAt: new Date().toISOString(), requestKey: "e".repeat(64), moduleDigest: "d".repeat(64),
       companionDigest: "a".repeat(64), requirementsDigest: "b".repeat(64), packagingSchema: 1 };
-    for (const missing of ["packagingSchema", "requirementsDigest", "companionDigest", null]) {
+    if (embedded) delete complete.companionDigest;
+    for (const invalid of ["packagingSchema", "requirementsDigest", "companionDigest", null]) {
       records[v.id] = { ...complete };
-      if (missing) delete records[v.id][missing];
+      if (embedded && invalid === "companionDigest") records[v.id].companionDigest = "a".repeat(64);
+      else if (invalid) delete records[v.id][invalid];
       const response = { setHeader() {}, end(body) { this.body = JSON.parse(body); } };
       await module.exports.build({ method: "POST", url: "/api/catalog/build",
         headers: { "content-type": "application/json" }, body: { variant: v.id } }, response);
-      assert.equal(response.statusCode, missing ? 409 : 200);
-      assert.equal(response.body.downloadUrl, missing ? undefined : downloadUrl);
+      assert.equal(response.statusCode, invalid ? 409 : 200);
+      assert.equal(response.body.downloadUrl, invalid ? undefined : downloadUrl);
     }
   }
   assert.equal(reads, editions.length * 4);

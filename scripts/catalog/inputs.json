@@ -76,6 +76,16 @@
     "sourceSigner": "c71f2ed143755c587e2d719a762c87bf5512d134693e4ceee545874dfb4af697",
     "requireNativeLibraries": true
   },
+  "summonerswar": {
+    "repository": "Jordan231111/SummonersWarModule",
+    "moduleRef": "main",
+    "moduleAsset": "app-release.apk",
+    "modulePackage": "com.jordan.summonerswarmodule",
+    "engine": "embedded-v1",
+    "provenance": true,
+    "sourceSigner": "c27733120a9e2e3691056c35faeb8473d1acb068a64a95eb3416121715040eb5",
+    "requireNativeLibraries": true
+  },
   "moduleHost": {
     "packager": {
       "repository": "Jordan231111/lsposed-universal-template"

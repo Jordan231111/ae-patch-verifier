@@ -82,6 +82,28 @@ class ModuleEngineTests(unittest.TestCase):
         self.spec = dict(self.spec, engine="microg-sign-in-v1")
         self.assertIsNone(self.parse(json.dumps(dict(plain, requires=[self.spec["engine"]])))[0]["native"]["host"])
 
+    def test_summoners_war_uses_the_shared_native_embedded_release(self):
+        self.spec = engine.INPUTS["summonerswar"]
+        app = next(a for a in refresh.CATALOG if a["id"] == "summonerswar")
+        self.variant, = app["variants"]
+        self.assertEqual(self.spec["moduleRef"], "main")
+        self.assertEqual(engine.asset_for(self.spec, self.variant), "app-release.apk")
+        self.assertTrue(self.spec["provenance"])
+        self.assertIsNone(engine.profile(self.spec)["companion"])
+        self.assertEqual(self.variant["signer"], engine.INPUTS["sharedSigning"]["certificateSha256"])
+        descriptor = dict(self.descriptor, module="com.jordan.summonerswarmodule",
+                          target="com.com2us.smon.normal.freefull.google.kr.android.common", requires=[],
+                          native=dict(host="libc2ssmon.so", module="libswmodule.so"))
+        self.assertEqual(self.parse(json.dumps(descriptor))[0], descriptor)
+        for change in (dict(requires=["microg-sign-in-v1"]),
+                       dict(native=dict(host=None, module="libswmodule.so")),
+                       dict(native=dict(host="libc2ssmon.so", module=None))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.parse(json.dumps({**descriptor, **change}))
+        js = subprocess.check_output(["node", "-e",
+            'process.stdout.write(require("./api/_shared/recipes").recipe("summonerswar"))'], cwd=ROOT, text=True)
+        self.assertEqual(engine.recipe(self.spec), js)
+
     def test_original_cache_contains_only_validated_files_and_minimal_metadata(self):
         cache = self.root / "cache"
         (self.root / "base.apk").write_bytes(b"fixture")

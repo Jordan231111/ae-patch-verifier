@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("allrelic_builder", Path(__file__).resolve().parents[1] / "scripts/catalog/build_apks.py")
@@ -23,6 +24,30 @@ class AllRelicInputTests(unittest.TestCase):
 
     def validate(self, manifest=None):
         return builder.source_splits(manifest or self.manifest, self.source, "148", "1.2.4")
+
+    def test_only_oversized_downloads_compress_the_base_and_all_bytes_round_trip(self):
+        output = self.source / "download.apks"
+        bundle = self.source / "bundle"
+        bundle.mkdir()
+        contents = {"base.apk": b"base" * 1024, "config.arm64_v8a.apk": b"split", "manifest.json": b"{}"}
+        for filename, data in contents.items():
+            (bundle / filename).write_bytes(data)
+        builder.write_download(bundle, output)
+        stored_size = output.stat().st_size
+        with zipfile.ZipFile(output) as archive:
+            self.assertTrue(all(entry.compress_type == zipfile.ZIP_STORED for entry in archive.infolist()))
+        for limit in (stored_size, len(contents["base.apk"])):
+            with self.subTest(limit=limit), patch.object(builder, "RELEASE_ASSET_LIMIT", limit):
+                builder.write_download(bundle, output)
+                self.assertLess(output.stat().st_size, limit)
+                with zipfile.ZipFile(output) as archive:
+                    self.assertEqual({name: archive.read(name) for name in archive.namelist()}, contents)
+                    for entry in archive.infolist():
+                        expected = zipfile.ZIP_DEFLATED if entry.filename == "base.apk" else zipfile.ZIP_STORED
+                        self.assertEqual(entry.compress_type, expected)
+        with patch.object(builder, "RELEASE_ASSET_LIMIT", output.stat().st_size):
+            with self.assertRaisesRegex(ValueError, "cannot fit"):
+                builder.write_download(bundle, output)
 
     def test_complete_split_set_is_accepted(self):
         self.assertEqual(len(self.validate()), 2)

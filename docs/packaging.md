@@ -1,6 +1,6 @@
 # Workshop packaging schema 1
 
-Grand Summoners JP, Epic Conquest 2 and both Another Eden regions use this schema. Each repository publishes a signed `app-release.apk` under `module-<full commit SHA>`. The APK carries the native module, its existing runtime integration, and one UTF-8 file under `assets/packaging.json`.
+Grand Summoners JP, Epic Conquest 2, Summoners War and both Another Eden regions use this schema. Each repository publishes a signed `app-release.apk` under `module-<full commit SHA>`. The APK carries the native module, its existing runtime integration, and one UTF-8 file under `assets/packaging.json`.
 
 ```json
 {
@@ -47,6 +47,7 @@ Register the edition and trusted identities in `catalog.json` and `scripts/catal
 | --- | --- | --- |
 | Grand Summoners JP | `microg-sign-in-v1` | `app-release.apk` |
 | Epic Conquest 2 | `microg-credentials-v1` | `app-release.apk` |
+| Summoners War | `embedded-v1` with `requires: []` | `app-release.apk` |
 | Another Eden Global and Japan | `microg-play-games-v1` | `app-release.apk` or the separate diagnostic `app-debug.apk` |
 
 For several supported regions, `target` is an ordered list of unique packages matching the module scope. Each edition must belong to that list. A module with clean-build provenance must also match the selected release commit and Android version. Both types of Another Eden APK declare the same target list.
@@ -68,6 +69,11 @@ Prepared editions upload their permanent asset once. The worker checks the curre
 request ID, nonce and Actions run before publication. A job that was queued while the
 previous version finished may advance the receipt only if it still owns the request.
 A compare-and-swap on the release index protects concurrent updates from other editions.
+
+The catalog packager normally stores the signed APKs without compression. If that
+archive would reach the 2 GiB GitHub Release limit, it compresses only the outer
+ZIP entry for `base.apk`. The worker verifies the extracted signed APKs as usual
+and rejects a bundle that still exceeds the size limit.
 
 ## Release completion
 

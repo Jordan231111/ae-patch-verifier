@@ -21,6 +21,7 @@ import zipfile
 PACKAGE, MODULE = "com.AllRelic", "com.arkit.core"
 PATCHER_SHA256 = module_engine.INPUTS["anotherEdenPatcher"]["sha256"]
 DESCRIBED = [name for name, spec in module_engine.INPUTS.items() if isinstance(spec, dict) and spec.get("engine")]
+RELEASE_ASSET_LIMIT = 2 * 1024**3  # A GitHub Release asset must be strictly smaller than 2 GiB.
 
 
 def require(condition, message):
@@ -174,6 +175,25 @@ def prepare_host_set(spec, module, original, companion, dest, work, host_certifi
     return manifest_digest
 
 
+def write_download(bundle, pending):
+    files = sorted(bundle.iterdir())
+    # Keep the usual stored archive whenever it fits. Near the limit, ZIP headers
+    # can tip the result over even when the sum of the input sizes would fit.
+    oversized = sum(path.stat().st_size for path in files) >= RELEASE_ASSET_LIMIT
+    for compress_base in ([True] if oversized else [False, True]):
+        with zipfile.ZipFile(pending, "w", compression=zipfile.ZIP_STORED) as archive:
+            for path in files:
+                if compress_base and path.name == "base.apk":
+                    archive.write(path, path.name, compress_type=zipfile.ZIP_DEFLATED, compresslevel=1)
+                else:
+                    archive.write(path, path.name)
+        if pending.stat().st_size < RELEASE_ASSET_LIMIT:
+            with zipfile.ZipFile(pending) as archive:
+                require(archive.testzip() is None, "Final split bundle integrity failed")
+            return
+    raise ValueError("Verified split set cannot fit in a GitHub Release asset")
+
+
 def build(args):
     spec = module_engine.INPUTS.get(args.app, {})
     if args.app == "allrelic":
@@ -318,11 +338,7 @@ def build(args):
                 info["companionSha256"] = sha256(args.google_companion)
         (bundle / "build-info.json").write_text(json.dumps(info, indent=2) + "\n")
         pending = work / "download.apks"
-        with zipfile.ZipFile(pending, "w", compression=zipfile.ZIP_STORED) as archive:
-            for path in sorted(bundle.iterdir()):
-                archive.write(path, path.name)
-        with zipfile.ZipFile(pending) as archive:
-            require(archive.testzip() is None, "Final split bundle integrity failed")
+        write_download(bundle, pending)
         shutil.move(pending, output)
     print(json.dumps({"output": str(output), "sizeBytes": output.stat().st_size, "sha256": sha256(output)}))
 
