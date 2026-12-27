@@ -38,6 +38,8 @@ def recipe(spec):
         service = spec["serviceProcess"]
         fields.extend(["service", service["package"], service["versionCode"], service["versionName"],
                        service["service"], service["process"]])
+    if spec.get("requiredSplits"):
+        fields.extend(["splits", *sorted(set(spec["requiredSplits"]))])
     return "/".join(fields)
 
 

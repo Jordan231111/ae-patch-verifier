@@ -120,7 +120,9 @@ entry that always requires both libraries. The current MicroG games enforce this
 A new profile or an undeclared combination fails before publication.
 
 Use `requiredSplits` for additional mandatory split IDs shared across the edition's
-device configurations. Summoners War requires `asset_base` in addition to the base
+device configurations. Adding or removing a required ID invalidates both the
+publisher cache and the finished bundle for that game. Order and repeated IDs
+have no effect. Summoners War requires `asset_base` in addition to the base
 and ARM64 APKs. Density and language are selected by the supplied device configuration.
 
 Summoners War 9.4.3 (94300, ARM64) selects a private service process in the outer

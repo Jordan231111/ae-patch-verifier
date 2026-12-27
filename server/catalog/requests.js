@@ -5,7 +5,7 @@ const { mergeReady } = require("./index");
 const { transferRecord, cachedRedirect, transferRedirect } = require("./transfer");
 const catalog = require("../../catalog.json");
 const inputs = require("../../scripts/catalog/inputs.json");
-const { recipe } = require("../../api/_shared/recipes");
+const { recipe, requiredSplits } = require("../../api/_shared/recipes");
 
 const branch = "workshop-ready";
 const pending = new Map();
@@ -95,6 +95,8 @@ function sourceIdentity(v, source) {
   // Debug and release modules use the same publisher files in each region.
   const fields = [v.packageName, v.region, v.architecture, source.source, source.versionName,
     source.versionCode || null, source.versionCode ? null : source.updatedAt || null, inputs.playClientLock];
+  const splits = requiredSplits(entry(v.id)?.app.id);
+  if (splits.length) fields.push(splits);
   return crypto.createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 }
 

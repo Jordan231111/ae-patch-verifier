@@ -88,6 +88,29 @@ test("an expired ReLevel download rechecks the catalog instead of navigating to 
   assert.equal(entry.live.downloading, false);
 });
 
+test("a change to required splits refreshes only the affected game's source and bundle", () => {
+  const { sourceIdentity } = require("../server/catalog/requests");
+  const source = { source: "google-play", versionName: "1.0", versionCode: 1 };
+  const snapshot = id => {
+    const { app, variant } = entry(id);
+    const module = { recipe: recipe(app.id), assetDigest: "a".repeat(64) };
+    return { recipe: module.recipe, source: sourceIdentity(variant, source), bundle: identity(variant, source, module) };
+  };
+  const game = "summonerswar-arm64-release", other = "anothereden-global-arm64-release";
+  const original = inputs.summonerswar.requiredSplits;
+  const before = snapshot(game), unchanged = snapshot(other);
+  try {
+    inputs.summonerswar.requiredSplits = [...original, "extra_assets"];
+    const after = snapshot(game);
+    for (const key of ["recipe", "source", "bundle"]) assert.notEqual(after[key], before[key], key);
+    inputs.summonerswar.requiredSplits = ["extra_assets", ...original, "extra_assets"];
+    assert.deepEqual(snapshot(game), after);
+    assert.deepEqual(snapshot(other), unchanged);
+  } finally {
+    inputs.summonerswar.requiredSplits = original;
+  }
+});
+
 test("regional editions share publisher files while isolating bundle identities", () => {
   const { sourceIdentity } = require("../server/catalog/requests");
   const source = { source: "google-play", versionName: "3.1", updatedAt: 100 };

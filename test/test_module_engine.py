@@ -112,6 +112,14 @@ class ModuleEngineTests(unittest.TestCase):
             changed["serviceProcess"][field] += "x"
             self.assertNotEqual(engine.recipe(changed), js)
 
+    def test_required_splits_change_the_recipe_only_when_the_set_changes(self):
+        spec = engine.INPUTS["summonerswar"]
+        changed = dict(spec, requiredSplits=[*spec["requiredSplits"], "extra_assets"])
+        self.assertNotEqual(engine.recipe(spec), engine.recipe(changed))
+        reordered = dict(changed, requiredSplits=["extra_assets", *spec["requiredSplits"], "extra_assets"])
+        self.assertEqual(engine.recipe(changed), engine.recipe(reordered))
+        self.assertEqual(engine.recipe(self.spec), engine.recipe(dict(self.spec, requiredSplits=[])))
+
     def test_service_process_is_limited_to_the_reviewed_arm64_release(self):
         spec = engine.INPUTS["summonerswar"]
         host = ("com.com2us.smon.normal.freefull.google.kr.android.common", "94300", "9.4.3", "arm64-v8a")
