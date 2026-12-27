@@ -162,19 +162,19 @@
     "versionCode": 10505
   },
   "summonerswar-arm64-release": {
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-summonerswar-arm64-release-efdd0d0851f66ab48158/summonerswar-arm64-release-9.4.3.apks",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-summonerswar-arm64-release-85ead712da95bbfaece1/summonerswar-arm64-release-9.4.3.apks",
     "loaderBuild": 487,
     "moduleDigest": "546d965f626d4bd2bdb3b951994fee820c8372b14bca3e5ca20db71953e4c6f6",
     "moduleSha": "309b432fc84fb87d5655809cc1de9d32749ffdb2",
     "moduleVersion": "0.5.2",
     "packagingSchema": 1,
-    "recipe": "v1/embedded-v1/2/2/d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1/c27733120a9e2e3691056c35faeb8473d1acb068a64a95eb3416121715040eb5/e3a6ac59c291d6ac150e31f05a92cda78cd79928/service/com.com2us.smon.normal.freefull.google.kr.android.common/94300/9.4.3/com.inca.security.Service.AppGuardService/:appguard_runtime",
-    "requestKey": "deda10d613f0076134d9895f12b705a732c4c50026b742926bc439eb09ca7d7b",
+    "recipe": "v1/embedded-v1/2/2/d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1/c27733120a9e2e3691056c35faeb8473d1acb068a64a95eb3416121715040eb5/e3a6ac59c291d6ac150e31f05a92cda78cd79928/service/com.com2us.smon.normal.freefull.google.kr.android.common/94300/9.4.3/com.inca.security.Service.AppGuardService/:appguard_runtime/splits/asset_base",
+    "requestKey": "3f75b235533d40966706204ff91a6024039673c5f544ae2c9a77b96587a55c4f",
     "requirementsDigest": "6ecd6af3fbe868c96a5c99d568933cb188a931456df4b59de575e81bf0866247",
-    "sha256": "efdd0d0851f66ab48158a6b090e02df57c1cd3337711dba4cb3f1603fff0520f",
+    "sha256": "85ead712da95bbfaece1e71c7b03c42fb8cff8c67dbfeca75892d4f37e809393",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "sizeBytes": 2049341752,
-    "updatedAt": "2026-12-27T20:39:51Z",
+    "sizeBytes": 2049341770,
+    "updatedAt": "2026-12-27T22:02:12Z",
     "version": "9.4.3",
     "versionCode": 94300
   }
