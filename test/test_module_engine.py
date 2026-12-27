@@ -14,6 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts/catalog"))
 import module_engine as engine
+import build_apks
 import refresh
 
 
@@ -103,6 +104,45 @@ class ModuleEngineTests(unittest.TestCase):
         js = subprocess.check_output(["node", "-e",
             'process.stdout.write(require("./api/_shared/recipes").recipe("summonerswar"))'], cwd=ROOT, text=True)
         self.assertEqual(engine.recipe(self.spec), js)
+        self.assertTrue(js.startswith("v1/embedded-v1/2/2/"))
+        self.assertIn("PrepareServiceProcess.java", engine.profile(self.spec)["packager"]["files"])
+        self.assertIn(engine.LOCK["commit"], js)
+        for field in self.spec["serviceProcess"]:
+            changed = copy.deepcopy(self.spec)
+            changed["serviceProcess"][field] += "x"
+            self.assertNotEqual(engine.recipe(changed), js)
+
+    def test_service_process_is_limited_to_the_reviewed_arm64_release(self):
+        spec = engine.INPUTS["summonerswar"]
+        host = ("com.com2us.smon.normal.freefull.google.kr.android.common", "94300", "9.4.3", "arm64-v8a")
+        self.assertEqual(build_apks.service_options(spec, host), [
+            "--service-process-compat", *host[:2], "com.inca.security.Service.AppGuardService", ":appguard_runtime"])
+        for index, value in enumerate(("another.package", "94400", "9.4.4", "x86_64")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "not qualified"):
+                build_apks.service_options(spec, (*host[:index], value, *host[index+1:]))
+        with self.assertRaisesRegex(ValueError, "not qualified"):
+            build_apks.service_options(dict(spec, engine="microg-sign-in-v1"), host)
+        for name in build_apks.DESCRIBED:
+            if name != "summonerswar":
+                self.assertEqual(build_apks.service_options(engine.INPUTS[name], host), [])
+        self.assertEqual(build_apks.service_options({"engine": "embedded-v1"}, host), [])
+
+    def test_service_receipt_binds_settings_to_the_signed_manifest(self):
+        spec = engine.INPUTS["summonerswar"]
+        policy = spec["serviceProcess"]
+        settings = {k: policy[k] for k in ("package", "versionCode", "service", "process")}
+        digest = "e" * 64
+        settings.update(manifest_sha256=digest, exported=False, isolatedProcess=False)
+        receipt = {"service_process": settings}
+        build_apks.verify_service_receipt(spec, receipt, digest)
+        with self.assertRaises(ValueError):
+            build_apks.verify_service_receipt(self.spec, receipt, digest)
+        with self.assertRaises(ValueError):
+            build_apks.verify_service_receipt(spec, {}, digest)
+        for change in [dict(process=":other"), dict(versionCode="94301"), dict(isolatedProcess=True),
+                       dict(exported=True), dict(service="other.Service"), dict(manifest_sha256="a" * 64)]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                build_apks.verify_service_receipt(spec, {"service_process": {**settings, **change}}, digest)
 
     def test_original_cache_contains_only_validated_files_and_minimal_metadata(self):
         cache = self.root / "cache"

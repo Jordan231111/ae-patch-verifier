@@ -82,6 +82,13 @@
     "moduleAsset": "app-release.apk",
     "modulePackage": "com.jordan.summonerswarmodule",
     "engine": "embedded-v1",
+    "serviceProcess": {
+      "package": "com.com2us.smon.normal.freefull.google.kr.android.common",
+      "versionCode": "94300",
+      "versionName": "9.4.3",
+      "service": "com.inca.security.Service.AppGuardService",
+      "process": ":appguard_runtime"
+    },
     "provenance": true,
     "sourceSigner": "c27733120a9e2e3691056c35faeb8473d1acb068a64a95eb3416121715040eb5",
     "requireNativeLibraries": true
@@ -115,7 +122,7 @@
       "signatureLevel": 2
     },
     "embedded-v1": {
-      "revision": 1,
+      "revision": 2,
       "signatureLevel": 2
     }
   }

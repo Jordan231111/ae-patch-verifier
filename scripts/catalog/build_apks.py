@@ -117,8 +117,29 @@ def verify_embedded(base, source_base, module, module_id):
                         f"Embedded input changed: {entry}")
 
 
+def service_options(spec, host):
+    if "serviceProcess" not in spec:
+        return []
+    service = spec["serviceProcess"]
+    require(spec["engine"] == "embedded-v1" and host == (
+        service["package"], service["versionCode"], service["versionName"], "arm64-v8a"),
+        "Service compatibility is not qualified for this host build")
+    return ["--service-process-compat", service["package"], service["versionCode"],
+            service["service"], service["process"]]
+
+
+def verify_service_receipt(spec, result, manifest_digest):
+    if "serviceProcess" not in spec:
+        require("service_process" not in result, "Unexpected service process receipt")
+        return
+    expected = {k: spec["serviceProcess"][k] for k in ("package", "versionCode", "service", "process")}
+    require(result.get("service_process") == dict(expected, isolatedProcess=False, exported=False,
+                                                  manifest_sha256=manifest_digest),
+            "Prepared base has different service settings")
+
+
 def prepare_host_set(spec, module, original, companion, dest, work, host_certificate,
-                       *, parts, descriptor_sha):
+                       *, parts, descriptor_sha, host=None):
     """Only a pinned producer may prepare the complete host. No APK supplies code."""
     engine = module_engine.profile(spec)
     selected = engine["companion"]
@@ -132,6 +153,7 @@ def prepare_host_set(spec, module, original, companion, dest, work, host_certifi
         require(sha256(tools / name) == fingerprint, "Host producer checksum mismatch")
     archive, receipt = work / "host.apks", work / "host.json"
     options = ["--google-companion", companion] if selected else []
+    options.extend(service_options(spec, host))
     run(sys.executable, "-I", tools / "package-lspatch.py", "--module", module, *options,
         "--output", archive, "--receipt", receipt, original, *(path for path, _ in parts.values()))
     result = json.loads(receipt.read_bytes())
@@ -164,6 +186,7 @@ def prepare_host_set(spec, module, original, companion, dest, work, host_certifi
                 and hashlib.sha256(base.read(names[0])).hexdigest() == sha256(module),
                 "Prepared base embeds the wrong module")
         manifest_digest = hashlib.sha256(base.read("AndroidManifest.xml")).hexdigest()
+        verify_service_receipt(spec, result, manifest_digest)
         if selected:
             require(manifest_digest == auth.get("manifest_sha256"), "Prepared base has different host settings")
         config = json.loads(base.read("assets/lspatch/config.json"))
@@ -277,7 +300,8 @@ def build(args):
         if args.app in DESCRIBED:
             parts = {part["id"]: (source / part["file"], part["file"]) for part in splits if part["id"] != "base"}
             host_manifest = prepare_host_set(spec, module, source / base_name, args.google_companion, bundle, work,
-                                               host_certificate, parts=parts, descriptor_sha=descriptor_sha)
+                                               host_certificate, parts=parts, descriptor_sha=descriptor_sha,
+                                               host=(package_name, args.version_code, args.version_name, variant["architecture"]))
 
         def patch_and_sign(split, name, original):
             if split["id"] == "base":
@@ -336,6 +360,9 @@ def build(args):
                         requirementsDigest=descriptor_sha, recipe=module_engine.recipe(spec))
             if args.google_companion:
                 info["companionSha256"] = sha256(args.google_companion)
+            if "serviceProcess" in spec:
+                info.update(originalBaseSha256=sha256(source / base_name),
+                            serviceProcess=dict(spec["serviceProcess"], isolatedProcess=False, exported=False))
         (bundle / "build-info.json").write_text(json.dumps(info, indent=2) + "\n")
         pending = work / "download.apks"
         write_download(bundle, pending)

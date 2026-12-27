@@ -65,6 +65,13 @@ must contain no native libraries. Set `requireNativeLibraries` to true for a cat
 entry that always requires both libraries. The current MicroG games enforce this check.
 A new profile or an undeclared combination fails before publication.
 
+Summoners War 9.4.3 (94300, ARM64) selects a private service process in the outer
+manifest. The service runs separately under the app UID with `exported=false` and
+`isolatedProcess=false`. Only this catalog entry opts in. The worker rejects a
+different target build, an unexpected service declaration or a receipt that does
+not match the signed manifest. The service settings and producer commit form part
+of the revision 2 embedded recipe. Review the settings before qualifying a new version.
+
 Prepared editions upload their permanent asset once. The worker checks the current
 request ID, nonce and Actions run before publication. A job that was queued while the
 previous version finished may advance the receipt only if it still owns the request.

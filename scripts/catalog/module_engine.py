@@ -34,6 +34,10 @@ def recipe(spec):
               spec["sourceSigner"], engine["packager"]["commit"]]
     if companion:
         fields.extend([companion["package"], str(companion["compatibility"])])
+    if "serviceProcess" in spec:
+        service = spec["serviceProcess"]
+        fields.extend(["service", service["package"], service["versionCode"], service["versionName"],
+                       service["service"], service["process"]])
     return "/".join(fields)
 
 
