@@ -6,6 +6,13 @@
 
 Run `npm run check` for the API contracts and test suites. Run `npm run build` to render `dist/index.html`. Vercel deploys that directory and the API functions. The page inlines its styles, script and public list of editions. The initial list contains no file URLs, release receipts or signing material.
 
+## Build a local LSPatch bundle
+
+Run `python3 scripts/catalog/package_local.py --help` to see which editions support
+local packaging with the hosted builder. Supply the precompiled module, original APKs
+and any required companion. [Local packaging and adding a game](docs/packaging.md#local-packaging)
+describes the offline setup, verification and release workflow.
+
 ## Delivery
 
 A background receipt lookup supplies the Download version for prepared editions. When the store lists another version, its version is shown separately. A missing verified file never borrows the store version. For editions using [packaging schema 1](docs/packaging.md), Download reads the latest verified receipt and returns its immutable asset directly. Release notifications and scheduled checks wait for permanent publication and report a failure or timeout. A scheduled check picks up store updates and missed release events.

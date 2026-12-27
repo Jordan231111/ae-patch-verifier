@@ -82,6 +82,7 @@
     "moduleAsset": "app-release.apk",
     "modulePackage": "com.jordan.summonerswarmodule",
     "engine": "embedded-v1",
+    "requiredSplits": ["asset_base"],
     "serviceProcess": {
       "package": "com.com2us.smon.normal.freefull.google.kr.android.common",
       "versionCode": "94300",

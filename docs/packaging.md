@@ -25,6 +25,47 @@ Grand Summoners JP, Epic Conquest 2, Summoners War and both Another Eden regions
 
 The descriptor is data. It cannot supply scripts, commands, repository locations, download URLs or signing identities. Workshop rejects unknown fields, duplicate keys, unsupported integrations and incompatible library names. The module package and target must agree with their registered edition. Each required library must be present for ARM64. A failed candidate leaves the previous verified download available.
 
+## Local packaging
+
+For registered schema 1 games, local and hosted builds run the same
+[`build_apks.py`](../scripts/catalog/build_apks.py), catalog policy, locked host
+producer and final bundle verifier. The two entry points supply different inputs.
+
+| Responsibility | Local preview | Hosted release |
+| --- | --- | --- |
+| Select a game | `--variant` | Catalog request |
+| Supply the signed module | `--module` | Verified release asset |
+| Supply game files | Original APKs on disk | Publisher cache or store |
+| Supply producer tools | Verified local files | Downloads verified against the same lock |
+| Deliver the result | Local file and optional receipt | Verified permanent download |
+
+Set `ANDROID_HOME` to an SDK with Build Tools 37.0.0. Use Python 3.11+, JDK 21 and the
+shared signing profile. The CLI reads the checked-in patcher. It accepts the producer
+from `WORKSHOP_TOOLS_DIR`, the complete local cache at
+`~/.cache/lsposed-workshop/<locked commit>`, or the sibling
+`lsposed-universal-template/tools` directory, in that order. Each file must match
+[`workshop.lock.json`](../scripts/catalog/workshop.lock.json). A checksum failure stops the build.
+
+```sh
+python3 scripts/catalog/package_local.py \
+  --variant summonerswar-arm64-release \
+  --module /absolute/path/to/app-release.apk \
+  --output /absolute/path/to/preview.apks \
+  --receipt /absolute/path/to/preview.json \
+  /absolute/original/*.apk
+```
+
+Use new output paths and one complete publisher APK set. Input filenames can vary.
+For editions requiring a companion, pass the matching local APK with
+`--google-companion`. For editions without embedded provenance, provide the full
+source commit with `--module-sha`. A commit supplied for a provenance-enabled edition
+must match the signed module. No source repository, Play login or GitHub token is needed.
+
+Compare the receipt's recipe, signed manifest, original base and module digests, then
+the signed APK hashes by Android split ID. A different density split, ZIP timestamps
+or the local source label can change the archive digest. The receipt's `bundle_sha256`
+identifies the final output and `producer_bundle_sha256` identifies the intermediate ZIP.
+
 ## Publishing
 
 1. Run the module repository's build on main. Sign the successful native CI output with the distribution identity.
@@ -40,6 +81,19 @@ The source cache uses the Android package, region, architecture, store version a
 Regional debug and release editions reuse the same verified publisher files. The bundle key additionally includes the variant, the signed module digest, schema and engine revision, LSPatch digest, signer identities, approved adapter commit, and companion package and compatibility revision. Changing the descriptor changes the module digest. Retagging the same bytes, updating the website UI, downloading again, or changing only the companion APK within its compatibility revision reuses the bundle. The build still verifies the companion file by digest and records which file it used.
 
 ## Adding a game
+
+Start with the template's standalone LSPosed build and LSPatch command for development.
+Once registered, run the local preview above with the new edition ID. A module-side
+shortcut should forward the edition and inputs to that command. Keep host adjustments
+in the catalog and shared producer. Module release notifications only need the edition
+and commit. The template's own `tools/prepare_workshop.py` already speaks that API.
+
+| Change | Where to edit |
+| --- | --- |
+| Module behavior or UI | Game repository. Rebuild and release its signed APK. |
+| Add an edition using an existing profile | Workshop catalog and trusted inputs, plus the module's first release notification |
+| New host operation | Add a tested opt-in operation to the shared template, then update the Workshop lock and affected recipe. |
+| Different store or device handling | Workshop input selection. Preserve any dedicated workflows until their output is validated. |
 
 Register the edition and trusted identities in `catalog.json` and `scripts/catalog/inputs.json`. Give the signed module the matching descriptor and add a release notification for the new variant. Use an existing reviewed engine when the required host and login behavior agree. The current public games require native ARM64 libraries and embedded API 102. It rejects unregistered host requirements. The private releases supply data only. No host code is read from module assets.
 
@@ -64,6 +118,10 @@ host library use `native.host: null`. A Java-only build also has `native.module:
 must contain no native libraries. Set `requireNativeLibraries` to true for a catalog
 entry that always requires both libraries. The current MicroG games enforce this check.
 A new profile or an undeclared combination fails before publication.
+
+Use `requiredSplits` for additional mandatory split IDs shared across the edition's
+device configurations. Summoners War requires `asset_base` in addition to the base
+and ARM64 APKs. Density and language are selected by the supplied device configuration.
 
 Summoners War 9.4.3 (94300, ARM64) selects a private service process in the outer
 manifest. The service runs separately under the app UID with `exported=false` and

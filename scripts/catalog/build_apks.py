@@ -57,7 +57,7 @@ def badging(aapt, apk):
     return values
 
 
-def source_splits(manifest, source, version_code, version_name, package=PACKAGE):
+def source_splits(manifest, source, version_code, version_name, package=PACKAGE, required=()):
     require(manifest.get("package_name") == package, "Wrong XAPK package")
     require(str(manifest.get("version_code")) == str(version_code), "Wrong XAPK versionCode")
     require(manifest.get("version_name") == version_name, "Wrong XAPK version name")
@@ -76,6 +76,8 @@ def source_splits(manifest, source, version_code, version_name, package=PACKAGE)
         ids.add(split_id)
         files.add(name)
     require("base" in ids and "config.arm64_v8a" in ids, "Missing base or ARM64 split")
+    for split in required:
+        require(split in ids, f"Missing required game split: {split}")
     require(not ids.intersection({"config.armeabi_v7a", "config.x86", "config.x86_64"}), "Mixed architecture split set")
     require(files == {p.name for p in source.glob("*.apk")}, "Unlisted APK in source split set")
     return splits
@@ -195,7 +197,7 @@ def prepare_host_set(spec, module, original, companion, dest, work, host_certifi
                 and config.get("lspConfig", {}).get("API_CODE") == 102
                 and "assets/lspatch/so/arm64-v8a/liblspatch.so" in base.namelist(),
                 "Prepared base has different loader settings")
-    return manifest_digest
+    return manifest_digest, result
 
 
 def write_download(bundle, pending):
@@ -241,7 +243,8 @@ def build(args):
     sdk = Path(args.sdk).resolve()
     apksigner, zipalign, aapt = [sdk / tool for tool in ["apksigner", "zipalign", "aapt2"]]
     manifest = json.loads((source / "manifest.json").read_text())
-    splits = source_splits(manifest, source, args.version_code, args.version_name, package_name)
+    splits = source_splits(manifest, source, args.version_code, args.version_name, package_name,
+                           spec.get("requiredSplits", ()))
     base_name = next(split["file"] for split in splits if split["id"] == "base")
 
     def verify_original(split):
@@ -297,11 +300,13 @@ def build(args):
         normalized = {**manifest, "split_apks": [], "split_configs": []}
         normalized.pop("icon", None)
 
+        host_receipt = None
         if args.app in DESCRIBED:
             parts = {part["id"]: (source / part["file"], part["file"]) for part in splits if part["id"] != "base"}
-            host_manifest = prepare_host_set(spec, module, source / base_name, args.google_companion, bundle, work,
-                                               host_certificate, parts=parts, descriptor_sha=descriptor_sha,
-                                               host=(package_name, args.version_code, args.version_name, variant["architecture"]))
+            host_manifest, host_receipt = prepare_host_set(
+                spec, module, source / base_name, args.google_companion, bundle, work,
+                host_certificate, parts=parts, descriptor_sha=descriptor_sha,
+                host=(package_name, args.version_code, args.version_name, variant["architecture"]))
 
         def patch_and_sign(split, name, original):
             if split["id"] == "base":
@@ -367,7 +372,7 @@ def build(args):
         pending = work / "download.apks"
         write_download(bundle, pending)
         shutil.move(pending, output)
-    print(json.dumps({"output": str(output), "sizeBytes": output.stat().st_size, "sha256": sha256(output)}))
+    return host_receipt
 
 
 def main():
@@ -380,7 +385,10 @@ def main():
     for name in ["source", "module", "patcher", "output", "sdk", "module-sha", "version-code", "version-name",
                  "source-cert", "module-cert"]:
         parser.add_argument("--" + name, required=True)
-    build(parser.parse_args())
+    args = parser.parse_args()
+    build(args)
+    output = Path(args.output).resolve()
+    print(json.dumps({"output": str(output), "sizeBytes": output.stat().st_size, "sha256": sha256(output)}))
 
 
 if __name__ == "__main__":

@@ -57,14 +57,20 @@ def requirements(apk, spec, variant):
     return doc, digest
 
 
-def provenance(apk, commit, version):
-    """Match a signed module-build receipt to the requested source revision."""
+def build_metadata(apk):
+    """Read the bounded build record. Callers must also validate the signed APK."""
     with zipfile.ZipFile(apk) as archive:
         entry = "assets/module-build.json"
-        if entry not in archive.namelist() or not 0 < archive.getinfo(entry).file_size <= MAX_DESCRIPTOR_BYTES:
+        if archive.namelist().count(entry) != 1 or not 0 < archive.getinfo(entry).file_size <= MAX_DESCRIPTOR_BYTES:
             raise ValueError("Missing module build provenance")
-        meta = json.loads(archive.read(entry), object_pairs_hook=load("module_contract").unique)
-    if (not isinstance(meta, dict) or meta.get("schema") != 1 or meta.get("moduleCommit") != commit
+        return json.loads(archive.read(entry), object_pairs_hook=load("module_contract").unique)
+
+
+def provenance(apk, commit, version):
+    """Match a signed module-build receipt to the requested source revision."""
+    meta = build_metadata(apk)
+    if (not isinstance(meta, dict) or type(meta.get("schema")) is not int or meta["schema"] != 1
+            or meta.get("moduleCommit") != commit
             or meta.get("versionName") != version or meta.get("worktreeDirty") is not False
             or meta.get("abi") != "arm64-v8a"):
         raise ValueError("Signed module provenance differs from the selected release")
