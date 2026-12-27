@@ -162,19 +162,19 @@
     "versionCode": 10505
   },
   "summonerswar-arm64-release": {
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-summonerswar-arm64-release-ac0de1c3795959a10e8c/summonerswar-arm64-release-9.4.3.apks",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-summonerswar-arm64-release-efdd0d0851f66ab48158/summonerswar-arm64-release-9.4.3.apks",
     "loaderBuild": 487,
-    "moduleDigest": "eee212c0a94528d3b7f774a3ff9714006a4a77a73c0b4951ef46cd5c0ab5c60d",
-    "moduleSha": "0e12e9150e7191949c76803cc4a224556da55021",
-    "moduleVersion": "0.5.0",
+    "moduleDigest": "546d965f626d4bd2bdb3b951994fee820c8372b14bca3e5ca20db71953e4c6f6",
+    "moduleSha": "309b432fc84fb87d5655809cc1de9d32749ffdb2",
+    "moduleVersion": "0.5.2",
     "packagingSchema": 1,
     "recipe": "v1/embedded-v1/2/2/d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1/c27733120a9e2e3691056c35faeb8473d1acb068a64a95eb3416121715040eb5/e3a6ac59c291d6ac150e31f05a92cda78cd79928/service/com.com2us.smon.normal.freefull.google.kr.android.common/94300/9.4.3/com.inca.security.Service.AppGuardService/:appguard_runtime",
-    "requestKey": "d3b134c4851d246e65e9017598b341825be6aa823ff9245f352f894dcd9c272f",
+    "requestKey": "deda10d613f0076134d9895f12b705a732c4c50026b742926bc439eb09ca7d7b",
     "requirementsDigest": "6ecd6af3fbe868c96a5c99d568933cb188a931456df4b59de575e81bf0866247",
-    "sha256": "ac0de1c3795959a10e8c8c7746300e8ea27a0275bc372b5927b4600aa2d5d66b",
+    "sha256": "efdd0d0851f66ab48158a6b090e02df57c1cd3337711dba4cb3f1603fff0520f",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "sizeBytes": 2049325368,
-    "updatedAt": "2026-12-27T20:35:13Z",
+    "sizeBytes": 2049341752,
+    "updatedAt": "2026-12-27T20:39:51Z",
     "version": "9.4.3",
     "versionCode": 94300
   }
