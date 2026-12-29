@@ -634,6 +634,14 @@
       details.append(label);
     }
     details.append(fields.detailsInfo);
+    if (app.requiresMicrog) {
+      const companion = byId("microg-download");
+      const item = element("div", "detail-item");
+      const download = element("a", "detail-link", companion.textContent);
+      download.href = companion.href;
+      item.append(element("span", "detail-label", "Google sign-in companion"), download);
+      details.append(item);
+    }
     row.append(main);
     if (!entry.live) {
       fields.buildButton = action("button", "Download", "download", "download");

@@ -8,6 +8,7 @@ const origin = `https://github.com/${repository}/releases/download/`;
 const readyBranch = "workshop-ready";
 const library = JSON.stringify({ apps: catalog.apps.map(({ id, name, statusUrl, variants }) => ({
   id, name, statusUrl, ...(inputs[id]?.engine && { preparedOnly: true }),
+  ...(inputs[id]?.engine?.startsWith("microg-") && { requiresMicrog: true }),
   variants: variants.map(({ id, packageName, label, architecture }) =>
     ({ id, packageName, label, architecture }))
 })) });

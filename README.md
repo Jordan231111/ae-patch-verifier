@@ -19,7 +19,9 @@ A background receipt lookup supplies the Download version for prepared editions.
 
 The other on-demand editions still check the store and module on download. They resolve the newest commit on the configured branch with a published `module-<full commit SHA>` release, the requested APK and a SHA-256 digest. Concurrent requests share the preparation job.
 
-- Grand Summoners JP uses the Japanese Play release of `jp.goodsmile.grandsummoners_android` and the signed native `app-release.apk` from Grand Summoners Tools. It uses the standard sign-in profile. Install the [MicroG RE companion](https://github.com/Jordan231111/MicroG-RE/releases/tag/7.6.4) separately.
+For Google sign-in in Another Eden, Epic Conquest 2 and Grand Summoners JP, install the [MicroG RE companion](https://github.com/Jordan231111/MicroG-RE/releases/tag/8.0.2) separately. The install guide and each supported app link to the ARM64 APK pinned in `scripts/catalog/inputs.json`. The fork keeps `app.revanced.android.gms` and its existing signing certificate, so earlier Workshop installs can update in place. The official Morphe 8.x package is separate.
+
+- Grand Summoners JP uses the Japanese Play release of `jp.goodsmile.grandsummoners_android` and the signed native `app-release.apk` from Grand Summoners Tools. It uses the standard sign-in profile.
 - Another Eden uses GPlayDL with the US account for Global and the Japanese account for Japan. Release and debug editions are separate signed assets. Each serves both regions and uses the Games and Identity profile.
 - Epic Conquest 2 uses the credential provider profile with normal platform signatures. It and Rust Axion use `app-release.apk`. Older Rust Axion releases also support `module.apk` under `workshop-input-<digest prefix>` when the release targets a full branch commit and the digest matches.
 - Wizardry Variants Daphne uses the signed Japanese Play ARM64 release and the newest completed `app-lsposed-release.apk`. The bundle stores the verified APKs directly to shorten packaging.
