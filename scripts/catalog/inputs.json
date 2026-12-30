@@ -100,8 +100,8 @@
     },
     "companion": {
       "compatibility": 2,
-      "url": "https://github.com/Jordan231111/MicroG-RE/releases/download/8.0.3/microg-8.0.3-icon-arm64-v8a.apk",
-      "sha256": "ebe74c05205551b2ca294019fc5bb18502cb906eaa6d1655ef9d23294406e136",
+      "url": "https://github.com/Jordan231111/MicroG-RE/releases/download/8.0.4/microg-8.0.4-icon-arm64-v8a.apk",
+      "sha256": "910d15af0e5f8e212d947ef516e7ceb1e793a07a8df2f0b7b0337a9cd281d1b4",
       "package": "app.morphe.android.gms"
     }
   },
