@@ -48,7 +48,7 @@ class MultiEditionTests(unittest.TestCase):
                 engine.requirements(self.apk, self.spec, self.variants[0])
 
     def test_wrong_profile_and_old_executable_contract_rejected(self):
-        self.write(dict(self.doc, requires=["microg-credentials-v1"]))
+        self.write(dict(self.doc, requires=["microg-credentials-v2"]))
         with self.assertRaisesRegex(ValueError, "integration"):
             engine.requirements(self.apk, self.spec, self.variants[0])
         self.write(tool=True)

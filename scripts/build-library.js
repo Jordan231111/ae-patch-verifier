@@ -14,10 +14,10 @@ function render() {
   const data = library.replaceAll("<", "\\u003c");
   // Render the exact APK used for host verification. Never follow an unpinned latest release.
   const pin = /^https:\/\/github\.com\/Jordan231111\/MicroG-RE\/releases\/download\/(\d+\.\d+\.\d+)\/microg-\1-icon-arm64-v8a\.apk$/.exec(companion.url);
-  if (!pin || !/^[a-f0-9]{64}$/.test(companion.sha256)) throw new Error("Invalid MicroG RE companion pin");
+  if (!pin || !/^[a-f0-9]{64}$/.test(companion.sha256)) throw new Error("Invalid Morphe MicroG companion pin");
   const html = read("index.html")
-    .replace(/<a id="microg-download" [^>]+>MicroG RE<\/a>/, () =>
-      `<a id="microg-download" href="${companion.url}">MicroG RE ${pin[1]} (ARM64)</a>`)
+    .replace(/<a id="microg-download" [^>]+>Morphe MicroG<\/a>/, () =>
+      `<a id="microg-download" href="${companion.url}">Morphe MicroG ${pin[1]} (ARM64)</a>`)
     .replace('<link rel="stylesheet" href="/catalog.css">', () => '<style>' + css + '</style>')
     .replace('<script src="/catalog.js"></script>', () =>
       '<script type="application/json" id="editions">' + data + '</script>\n  <script>' + client + '</script>');

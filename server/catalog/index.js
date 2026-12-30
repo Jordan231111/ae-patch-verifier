@@ -1,6 +1,8 @@
 const catalog = require("../../catalog.json");
 const { config, githubRequest } = require("../../api/_shared/github");
 const inputs = require("../../scripts/catalog/inputs.json");
+const { recipe } = require("../../api/_shared/recipes");
+const editionApps = new Map(catalog.apps.flatMap(app => app.variants.map(v => [v.id, app.id])));
 const preparedEditions = new Map(catalog.apps.flatMap(app => inputs[app.id]?.engine
   ? app.variants.map(v => [v.id, inputs[app.id].engine]) : []));
 const repository = "Jordan231111/ae-patch-verifier";
@@ -16,6 +18,7 @@ const library = JSON.stringify({ apps: catalog.apps.map(({ id, name, statusUrl, 
 function validContract(id, next) {
   const engine = preparedEditions.get(id);
   if (!engine) return true;
+  if (engine.startsWith("microg-") && next.recipe !== recipe(editionApps.get(id))) return false;
   const hex = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
   return next.packagingSchema === 1 && hex(next.moduleDigest) && hex(next.requestKey) &&
     hex(next.requirementsDigest) && (engine === "embedded-v1" ? !next.companionDigest : hex(next.companionDigest));

@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const github = require("../api/_shared/github");
 const catalog = require("../catalog.json");
+const { recipe } = require("../api/_shared/recipes");
 const { transferRecord } = require("../server/catalog/transfer");
 
 const variant = catalog.apps.find(app => app.id === "rustaxion").variants[0];
@@ -110,7 +111,7 @@ test("prebuilt downloads do not call Play, resolve a module or dispatch CI", asy
   };
   assert.equal((await ask()).statusCode, 409);
   const downloadUrl = `https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-${target.id}-${hash.slice(0, 20)}/${target.id}-2.0.apks`;
-  state.records[target.id] = { ...record, ...target, moduleDigest: hash, companionDigest: hash,
+  state.records[target.id] = { ...record, ...target, recipe: recipe("grandsummoners"), moduleDigest: hash, companionDigest: hash,
     packagingSchema: 1, requirementsDigest: hash, downloadUrl };
   const responses = await Promise.all([ask(), ask()]);
   for (const response of responses) {

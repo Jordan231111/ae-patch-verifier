@@ -26,7 +26,7 @@ class ModuleEngineTests(unittest.TestCase):
         self.spec = engine.INPUTS["grandsummoners"]
         self.variant = next(a for a in refresh.CATALOG if a["id"] == "grandsummoners")["variants"][0]
         self.descriptor = dict(schema=1, module=self.spec["modulePackage"], target=self.variant["packageName"],
-                               architecture="arm64-v8a", requires=["microg-sign-in-v1"],
+                               architecture="arm64-v8a", requires=["microg-sign-in-v2"],
                                runtime=dict(type="lspatch", mode="embedded", api=102),
                                native=dict(host="libexample.so", module="libtest.so"))
 
@@ -43,7 +43,7 @@ class ModuleEngineTests(unittest.TestCase):
         for change in ({"target": "another.app"}, {"module": "unrelated"}, {"schema": True}, {"schema": 2},
                        {"runtime": {"type": "unknown"}}, {"architecture": "x86"},
                        {"native": {"module": "../library", "host": "libexample.so"}},
-                       {"requires": []}, {"requires": ["microg-sign-in-v1", "unknown"]},
+                       {"requires": []}, {"requires": ["microg-sign-in-v2", "unknown"]},
                        {"script": "unsupported"}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.parse(json.dumps({**self.descriptor, **change}))
@@ -77,10 +77,10 @@ class ModuleEngineTests(unittest.TestCase):
         self.spec = dict(self.spec, engine="embedded-v1", requireNativeLibraries=False)
         self.assertEqual(self.parse(json.dumps(plain))[0], plain)
         self.assertIsNone(engine.profile(self.spec)["companion"])
-        self.assertNotIn("app.revanced.android.gms", engine.recipe(self.spec))
+        self.assertNotIn("app.morphe.android.gms", engine.recipe(self.spec))
         with self.assertRaises(ValueError):
             self.parse(json.dumps(self.descriptor))
-        self.spec = dict(self.spec, engine="microg-sign-in-v1")
+        self.spec = dict(self.spec, engine="microg-sign-in-v2")
         self.assertIsNone(self.parse(json.dumps(dict(plain, requires=[self.spec["engine"]])))[0]["native"]["host"])
 
     def test_summoners_war_uses_the_shared_native_embedded_release(self):
@@ -96,7 +96,7 @@ class ModuleEngineTests(unittest.TestCase):
                           target="com.com2us.smon.normal.freefull.google.kr.android.common", requires=[],
                           native=dict(host="libc2ssmon.so", module="libswmodule.so"))
         self.assertEqual(self.parse(json.dumps(descriptor))[0], descriptor)
-        for change in (dict(requires=["microg-sign-in-v1"]),
+        for change in (dict(requires=["microg-sign-in-v2"]),
                        dict(native=dict(host=None, module="libswmodule.so")),
                        dict(native=dict(host="libc2ssmon.so", module=None))):
             with self.subTest(change=change), self.assertRaises(ValueError):
@@ -129,7 +129,7 @@ class ModuleEngineTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "not qualified"):
                 build_apks.service_options(spec, (*host[:index], value, *host[index+1:]))
         with self.assertRaisesRegex(ValueError, "not qualified"):
-            build_apks.service_options(dict(spec, engine="microg-sign-in-v1"), host)
+            build_apks.service_options(dict(spec, engine="microg-sign-in-v2"), host)
         for name in build_apks.DESCRIBED:
             if name != "summonerswar":
                 self.assertEqual(build_apks.service_options(engine.INPUTS[name], host), [])

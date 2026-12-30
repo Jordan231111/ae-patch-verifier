@@ -10,7 +10,7 @@ INPUTS = json.loads(Path(__file__).with_name("inputs.json").read_bytes())
 DESCRIPTOR = "assets/packaging.json"
 MAX_DESCRIPTOR_BYTES = 16 * 1024
 SCHEMA = 1
-SUPPORTED = {"embedded-v1", "microg-sign-in-v1", "microg-credentials-v1", "microg-play-games-v1", "microg-legacy-v1"}
+SUPPORTED = {"embedded-v1", "microg-sign-in-v2", "microg-credentials-v2", "microg-play-games-v2", "microg-legacy-v2"}
 
 
 def profile(spec):

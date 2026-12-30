@@ -12,7 +12,7 @@ const downloader = read("scripts/download-play-apks.py");
 const worker = read("scripts/catalog/refresh.py");
 const variants = require("../catalog.json").apps.find(app => app.id === "anothereden").variants;
 const spec = require("./catalog/inputs.json").anothereden;
-if (spec.engine !== "microg-play-games-v1" || variants.length !== 4 || !spec.provenance) {
+if (spec.engine !== "microg-play-games-v2" || variants.length !== 4 || !spec.provenance) {
   throw new Error("Another Eden requires the reviewed Games profile and four editions");
 }
 for (const v of variants) {

@@ -43,7 +43,7 @@
     "sourceSigner": "b1223cddeff0b9c3e557e525c31af7b5c7e4a3df3570f6fca22adb78ba0ced0a",
     "moduleAsset": "app-release.apk",
     "modulePackage": "com.jordan.epicconquest",
-    "engine": "microg-credentials-v1",
+    "engine": "microg-credentials-v2",
     "provenance": true,
     "requireNativeLibraries": true
   },
@@ -62,7 +62,7 @@
     "moduleRef": "main",
     "moduleAsset": "app-release.apk",
     "modulePackage": "com.jordan.grandsummoners",
-    "engine": "microg-sign-in-v1",
+    "engine": "microg-sign-in-v2",
     "sourceSigner": "75024b5049691f19a01510b7fe2f3b4b76ca7afae2a6712c119dd51c46b64850",
     "requireNativeLibraries": true
   },
@@ -71,7 +71,7 @@
     "moduleAsset": "app-release.apk",
     "debugAsset": "app-debug.apk",
     "modulePackage": "com.jordan.aepcdtrace",
-    "engine": "microg-play-games-v1",
+    "engine": "microg-play-games-v2",
     "provenance": true,
     "sourceSigner": "c71f2ed143755c587e2d719a762c87bf5512d134693e4ceee545874dfb4af697",
     "requireNativeLibraries": true
@@ -99,26 +99,26 @@
       "repository": "Jordan231111/lsposed-universal-template"
     },
     "companion": {
-      "compatibility": 1,
-      "url": "https://github.com/Jordan231111/MicroG-RE/releases/download/8.0.2/microg-8.0.2-icon-arm64-v8a.apk",
-      "sha256": "71957e6170e80d8e7d6567d3f1ad72531227206719cf942bb9aa314a7a86833a",
-      "package": "app.revanced.android.gms"
+      "compatibility": 2,
+      "url": "https://github.com/Jordan231111/MicroG-RE/releases/download/8.0.3/microg-8.0.3-icon-arm64-v8a.apk",
+      "sha256": "ebe74c05205551b2ca294019fc5bb18502cb906eaa6d1655ef9d23294406e136",
+      "package": "app.morphe.android.gms"
     }
   },
   "moduleEngines": {
-    "microg-sign-in-v1": {
+    "microg-sign-in-v2": {
       "revision": 2,
       "signatureLevel": 2
     },
-    "microg-play-games-v1": {
+    "microg-play-games-v2": {
       "revision": 1,
       "signatureLevel": 2
     },
-    "microg-credentials-v1": {
+    "microg-credentials-v2": {
       "revision": 1,
       "signatureLevel": 0
     },
-    "microg-legacy-v1": {
+    "microg-legacy-v2": {
       "revision": 1,
       "signatureLevel": 2
     },

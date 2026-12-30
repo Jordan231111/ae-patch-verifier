@@ -5,6 +5,7 @@ const { runInNewContext } = require("node:vm");
 const { mergeReady } = require("../server/catalog");
 const catalog = require("../catalog.json");
 const inputs = require("../scripts/catalog/inputs.json");
+const { recipe } = require("../api/_shared/recipes");
 const { entry, identity, workflowInputs } = require("../server/catalog/requests");
 const { workshopRelease } = require("../catalog.js");
 
@@ -12,7 +13,7 @@ function loadIndex(github, fetch) {
   const module = { exports: {} };
   runInNewContext(readFileSync(require.resolve("../server/catalog"), "utf8"), {
     module, URL, AbortSignal, fetch,
-    require: id => id === "../../catalog.json" ? catalog : id === "../../scripts/catalog/inputs.json" ? inputs : github
+    require: id => id === "../../catalog.json" ? catalog : id === "../../scripts/catalog/inputs.json" ? inputs : id === "../../api/_shared/recipes" ? { recipe } : github
   });
   return module.exports;
 }
@@ -84,7 +85,7 @@ test("release details prefer current GitHub receipts and can fall back during an
   const seed = catalog.apps.find(app => app.id === "epicconquest").variants[0];
   const current = { ...seed, version: "1.0", versionCode: 1, sizeBytes: 512, sha256: "a".repeat(64),
     packagingSchema: 1, moduleDigest: "b".repeat(64), requestKey: "c".repeat(64),
-    companionDigest: "d".repeat(64), requirementsDigest: "e".repeat(64),
+    companionDigest: "d".repeat(64), requirementsDigest: "e".repeat(64), recipe: recipe("epicconquest"),
     moduleVersion: "1.2.3", updatedAt: "2099-01-01T00:00:00Z" };
   current.downloadUrl = `https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-${seed.id}-${current.sha256.slice(0, 20)}/${seed.id}-${current.version}.apks`;
   let apiWorks = true, apiReads = 0, fallbackReads = 0;
@@ -289,7 +290,7 @@ test("all prepared editions only read a complete receipt, even when verification
     const sha256 = "c".repeat(64);
     const downloadUrl = "https://github.com/Jordan231111/ae-patch-verifier/releases/download/" +
       `catalog-${v.id}-${sha256.slice(0, 20)}/${v.id}-1.2.apks`;
-    const complete = { version: "1.2", versionCode: 2, sizeBytes: 300, signer: v.signer, sha256, downloadUrl,
+    const complete = { recipe: recipe(catalog.apps.find(app => app.variants.some(variant => variant.id === v.id)).id), version: "1.2", versionCode: 2, sizeBytes: 300, signer: v.signer, sha256, downloadUrl,
       updatedAt: new Date().toISOString(), requestKey: "e".repeat(64), moduleDigest: "d".repeat(64),
       companionDigest: "a".repeat(64), requirementsDigest: "b".repeat(64), packagingSchema: 1 };
     if (embedded) delete complete.companionDigest;
@@ -332,4 +333,23 @@ test("a prebuilt edition cannot display an unverified receipt as downloadable", 
     downloadUrl:"https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-" + v.id +
       "-" + "a".repeat(20) + "/" + v.id + "-3.2.3.apks"};
   assert.deepEqual(mergeReady({apps:[app]}, {[v.id]:receipt}).apps[0].variants[0],v);
+});
+
+test("the Morphe migration rejects earlier companion recipes from both catalog and download lookup", () => {
+  const app = catalog.apps.find(app => app.id === "grandsummoners");
+  const variant = app.variants[0];
+  const sha = "a".repeat(64);
+  const current = { ...variant, version: "4.5.1", versionCode: 1434, sizeBytes: 1024,
+    sha256: sha, updatedAt: "2099-01-01T00:00:00Z", packagingSchema: 1,
+    moduleDigest: "b".repeat(64), requestKey: "c".repeat(64),
+    companionDigest: "d".repeat(64), requirementsDigest: "e".repeat(64),
+    recipe: recipe(app.id),
+    downloadUrl: `https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-${variant.id}-${sha.slice(0, 20)}/${variant.id}-4.5.1.apks` };
+  for (const seed of [{ apps: [app] }, { apps: [{ variants: [variant] }] }]) {
+    const merged = change => mergeReady(seed, { [variant.id]: { ...current, ...change } }).apps[0].variants[0];
+    assert.equal(merged({}).downloadUrl, current.downloadUrl);
+    assert.equal(merged({ recipe: current.recipe.replace("app.morphe", "app.revanced") }).downloadUrl, undefined);
+    assert.equal(merged({ recipe: undefined }).downloadUrl, undefined);
+    assert.equal(merged({ recipe: current.recipe.replace("microg-sign-in-v2", "microg-sign-in-v1") }).downloadUrl, undefined);
+  }
 });

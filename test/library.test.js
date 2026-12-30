@@ -34,8 +34,8 @@ test("the guide and supported apps use the same pinned ARM64 companion as packag
   assert.deepEqual(data.apps.filter(app => app.requiresMicrog).map(app => app.id),
     ["anothereden", "epicconquest", "grandsummoners"]);
   const version = companion.url.split("/").at(-2);
-  assert.ok(html.includes(`href="${companion.url}">MicroG RE ${version} (ARM64)</a>`));
-  assert.equal(companion.package, "app.revanced.android.gms");
+  assert.ok(html.includes(`href="${companion.url}">Morphe MicroG ${version} (ARM64)</a>`));
+  assert.equal(companion.package, "app.morphe.android.gms");
   assert.match(companion.sha256, /^[a-f0-9]{64}$/);
   assert.ok(readFileSync(join(__dirname, "..", "README.md"), "utf8").includes(
     `https://github.com/Jordan231111/MicroG-RE/releases/tag/${version})`));

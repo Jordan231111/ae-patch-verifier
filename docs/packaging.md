@@ -18,7 +18,7 @@ Grand Summoners JP, Epic Conquest 2, Summoners War and both Another Eden regions
     "module": "libgrandsummoners.so"
   },
   "requires": [
-    "microg-sign-in-v1"
+    "microg-sign-in-v2"
   ]
 }
 ```
@@ -99,10 +99,10 @@ Register the edition and trusted identities in `catalog.json` and `scripts/catal
 
 | Edition | Required profile | Signed asset |
 | --- | --- | --- |
-| Grand Summoners JP | `microg-sign-in-v1` | `app-release.apk` |
-| Epic Conquest 2 | `microg-credentials-v1` | `app-release.apk` |
+| Grand Summoners JP | `microg-sign-in-v2` | `app-release.apk` |
+| Epic Conquest 2 | `microg-credentials-v2` | `app-release.apk` |
 | Summoners War | `embedded-v1` with `requires: []` | `app-release.apk` |
-| Another Eden Global and Japan | `microg-play-games-v1` | `app-release.apk` or the separate diagnostic `app-debug.apk` |
+| Another Eden Global and Japan | `microg-play-games-v2` | `app-release.apk` or the separate diagnostic `app-debug.apk` |
 
 For several supported regions, `target` is an ordered list of unique packages matching the module scope. Each edition must belong to that list. A module with clean-build provenance must also match the selected release commit and Android version. Both types of Another Eden APK declare the same target list.
 
