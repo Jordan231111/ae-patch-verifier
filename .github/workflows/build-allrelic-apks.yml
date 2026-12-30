@@ -103,8 +103,8 @@ jobs:
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          if [ ! -x "$SDK_ROOT/build-tools/35.0.0/apksigner" ]; then
-            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0' >/dev/null
+          if [ ! -x "$SDK_ROOT/build-tools/37.0.0/apksigner" ]; then
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" 'build-tools;37.0.0' >/dev/null
           fi
           python3 - <<'PY'
           import hashlib, json, os, pathlib
@@ -120,7 +120,7 @@ jobs:
           python3 scripts/catalog/build_apks.py \
             --source "$WORK/source" --source-kind "$SOURCE_KIND" --module "$WORK/module/app-release.apk" \
             --patcher "$WORK/tools/lspatch.jar" --output "$OUT" \
-            --sdk "$SDK_ROOT/build-tools/35.0.0" --module-sha "$MODULE_SHA" \
+            --sdk "$SDK_ROOT/build-tools/37.0.0" --module-sha "$MODULE_SHA" \
             --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
             --source-cert "$SOURCE_CERT" --module-cert "$MODULE_CERT"
           echo "OUT=$OUT" >> "$GITHUB_ENV"
