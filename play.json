@@ -1,0 +1,38 @@
+{
+  "com.AllRelic": {
+    "versionCode": 165,
+    "versionName": "1.3.3"
+  },
+  "com.GacoGames.EC2": {
+    "versionCode": 556,
+    "versionName": "3.3.0"
+  },
+  "com.com2us.smon.normal.freefull.google.kr.android.common": {
+    "versionCode": 94400,
+    "versionName": "9.4.4"
+  },
+  "com.prayermicelle.rustaxion": {
+    "versionCode": 10505,
+    "versionName": "1.5.1"
+  },
+  "games.wfs.anothereden": {
+    "versionCode": 722,
+    "versionName": "3.18.11"
+  },
+  "jp.co.drecom.wizardry.daphne": {
+    "versionCode": 23535,
+    "versionName": "2.6.5"
+  },
+  "jp.goodsmile.grandsummoners_android": {
+    "versionCode": 1434,
+    "versionName": "4.5.1"
+  },
+  "net.wrightflyer.anothereden": {
+    "versionCode": 1028,
+    "versionName": "3.18.11"
+  },
+  "work.ponix.onceworld": {
+    "versionCode": 160,
+    "versionName": "3.1.1"
+  }
+}
