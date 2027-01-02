@@ -85,8 +85,6 @@
     "requiredSplits": ["asset_base"],
     "serviceProcess": {
       "package": "com.com2us.smon.normal.freefull.google.kr.android.common",
-      "versionCode": "94300",
-      "versionName": "9.4.3",
       "service": "com.inca.security.Service.AppGuardService",
       "process": ":appguard_runtime"
     },

@@ -123,19 +123,21 @@ def service_options(spec, host):
     if "serviceProcess" not in spec:
         return []
     service = spec["serviceProcess"]
-    require(spec["engine"] == "embedded-v1" and host == (
-        service["package"], service["versionCode"], service["versionName"], "arm64-v8a"),
-        "Service compatibility is not qualified for this host build")
-    return ["--service-process-compat", service["package"], service["versionCode"],
+    # build() has already checked the publisher, base identity and every split.
+    require(spec["engine"] == "embedded-v1" and host and len(host) == 4
+            and host[0] == service["package"] and host[3] == "arm64-v8a"
+            and re.fullmatch(r"[1-9][0-9]*", host[1] or "") and host[2] and host[2] != "unknown",
+            "Service compatibility is not qualified for this host build")
+    return ["--service-process-compat", service["package"], host[1],
             service["service"], service["process"]]
 
 
-def verify_service_receipt(spec, result, manifest_digest):
+def verify_service_receipt(spec, result, manifest_digest, host):
     if "serviceProcess" not in spec:
         require("service_process" not in result, "Unexpected service process receipt")
         return
-    expected = {k: spec["serviceProcess"][k] for k in ("package", "versionCode", "service", "process")}
-    require(result.get("service_process") == dict(expected, isolatedProcess=False, exported=False,
+    require(result.get("service_process") == dict(spec["serviceProcess"], versionCode=host[1],
+                                                  isolatedProcess=False, exported=False,
                                                   manifest_sha256=manifest_digest),
             "Prepared base has different service settings")
 
@@ -188,7 +190,7 @@ def prepare_host_set(spec, module, original, companion, dest, work, host_certifi
                 and hashlib.sha256(base.read(names[0])).hexdigest() == sha256(module),
                 "Prepared base embeds the wrong module")
         manifest_digest = hashlib.sha256(base.read("AndroidManifest.xml")).hexdigest()
-        verify_service_receipt(spec, result, manifest_digest)
+        verify_service_receipt(spec, result, manifest_digest, host)
         if selected:
             require(manifest_digest == auth.get("manifest_sha256"), "Prepared base has different host settings")
         config = json.loads(base.read("assets/lspatch/config.json"))
@@ -367,7 +369,8 @@ def build(args):
                 info["companionSha256"] = sha256(args.google_companion)
             if "serviceProcess" in spec:
                 info.update(originalBaseSha256=sha256(source / base_name),
-                            serviceProcess=dict(spec["serviceProcess"], isolatedProcess=False, exported=False))
+                            serviceProcess=dict(spec["serviceProcess"], versionCode=args.version_code,
+                                                versionName=args.version_name, isolatedProcess=False, exported=False))
         (bundle / "build-info.json").write_text(json.dumps(info, indent=2) + "\n")
         pending = work / "download.apks"
         write_download(bundle, pending)

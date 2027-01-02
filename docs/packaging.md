@@ -125,12 +125,13 @@ publisher cache and the finished bundle for that game. Order and repeated IDs
 have no effect. Summoners War requires `asset_base` in addition to the base
 and ARM64 APKs. Density and language are selected by the supplied device configuration.
 
-Summoners War 9.4.3 (94300, ARM64) selects a private service process in the outer
+Summoners War ARM64 selects a private service process in the outer
 manifest. The service runs separately under the app UID with `exported=false` and
 `isolatedProcess=false`. Only this catalog entry opts in. The worker rejects a
-different target build, an unexpected service declaration or a receipt that does
-not match the signed manifest. The service settings and producer commit form part
-of the revision 2 embedded recipe. Review the settings before qualifying a new version.
+different package or ABI, an unexpected service declaration or a receipt that does
+not match the signed manifest and the verified base APK's version code. The catalog
+specifies the service settings. Each build takes its version from the publisher's
+APK set and records it in the bundle, so a store update needs no catalog edit.
 
 Prepared editions upload their permanent asset once. The worker checks the current
 request ID, nonce and Actions run before publication. A job that was queued while the

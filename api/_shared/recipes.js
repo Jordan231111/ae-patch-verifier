@@ -16,8 +16,7 @@ function recipe(app) {
     const splits = requiredSplits(app);
     return ["v1", spec.engine, revision, signatureLevel, ...shared, spec.sourceSigner, producer.commit,
       ...(spec.engine === "embedded-v1" ? [] : [companion.package, companion.compatibility]),
-      ...(service ? ["service", service.package, service.versionCode, service.versionName,
-        service.service, service.process] : []),
+      ...(service ? ["service", service.package, service.service, service.process] : []),
       ...(splits.length ? ["splits", ...splits] : [])].join("/");
   }
   if (inputs[app]?.packager) shared.push(inputs[app].packager.commit);

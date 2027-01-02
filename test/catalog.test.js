@@ -141,9 +141,14 @@ test("no edition can select a fixed module or fall back to a shipped download", 
     const spec = inputs[app.id];
     if (spec) {
       assert.equal(spec.moduleRef, "main");
-      for (const key of ["moduleTag", "moduleSha256", "moduleVersion", "moduleSha", "moduleDigest"]) {
-        assert.equal(Object.hasOwn(spec, key), false, app.id + " has a fixed " + key);
-      }
+      const checkUnpinned = (obj, path) => {
+        for (const [key, value] of Object.entries(obj)) {
+          assert.ok(!["version", "versionName", "versionCode", "moduleTag", "moduleSha256",
+            "moduleVersion", "moduleSha", "moduleDigest"].includes(key), path + " has a fixed " + key);
+          if (value && typeof value === "object") checkUnpinned(value, path + "." + key);
+        }
+      };
+      checkUnpinned(spec, app.id);
     }
     for (const variant of app.variants) {
       assert.ok(!ids.has(variant.id));
