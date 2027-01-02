@@ -162,20 +162,20 @@
     "versionCode": 10505
   },
   "summonerswar-arm64-release": {
-    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-summonerswar-arm64-release-ac218c8bd6005c7a1e3f/summonerswar-arm64-release-9.4.3.apks",
+    "downloadUrl": "https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-summonerswar-arm64-release-56a52be8b0b2b6e573c1/summonerswar-arm64-release-9.4.4.apks",
     "loaderBuild": 487,
-    "moduleDigest": "546d965f626d4bd2bdb3b951994fee820c8372b14bca3e5ca20db71953e4c6f6",
-    "moduleSha": "309b432fc84fb87d5655809cc1de9d32749ffdb2",
-    "moduleVersion": "0.5.2",
+    "moduleDigest": "c2297906246f22928302183c38f0604544f606a4bdb2bbef1b0c8eb435c89cd9",
+    "moduleSha": "72981c181e0b0b7e3c54a9ba3cbb59d331bedd8f",
+    "moduleVersion": "0.5.6",
     "packagingSchema": 1,
-    "recipe": "v1/embedded-v1/2/2/d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1/c27733120a9e2e3691056c35faeb8473d1acb068a64a95eb3416121715040eb5/e9cd957bfa8b9088832696f8799f62d0a4e8d11a/service/com.com2us.smon.normal.freefull.google.kr.android.common/94300/9.4.3/com.inca.security.Service.AppGuardService/:appguard_runtime/splits/asset_base",
-    "requestKey": "3e736ab92873e40614cea40d51f0205fd0a6f9354e31bea1c8450f2e6b7a3252",
+    "recipe": "v1/embedded-v1/2/2/d238fdc414d121b7fa454d8b4ccf420df3a8c97d563761861ff92bd9c5da2165/5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1/c27733120a9e2e3691056c35faeb8473d1acb068a64a95eb3416121715040eb5/e9cd957bfa8b9088832696f8799f62d0a4e8d11a/service/com.com2us.smon.normal.freefull.google.kr.android.common/com.inca.security.Service.AppGuardService/:appguard_runtime/splits/asset_base",
+    "requestKey": "cc06e34e594ec373dd05bcdf4e62e4b813795301fc589761525b5546fa8ae49b",
     "requirementsDigest": "6ecd6af3fbe868c96a5c99d568933cb188a931456df4b59de575e81bf0866247",
-    "sha256": "ac218c8bd6005c7a1e3f30a69cdf6406d3370d00b1b95dc3bf980466589e212a",
+    "sha256": "56a52be8b0b2b6e573c1b91164079e3abb0b6b64b576926222e01551de10f420",
     "signer": "5486b776291d98b9bc5a70586b9af89afce8674fd462889238c0ebd99786a1c1",
-    "sizeBytes": 2049341770,
-    "updatedAt": "2026-12-30T00:22:24Z",
-    "version": "9.4.3",
-    "versionCode": 94300
+    "sizeBytes": 2049423678,
+    "updatedAt": "2027-01-02T00:14:49Z",
+    "version": "9.4.4",
+    "versionCode": 94400
   }
 }
