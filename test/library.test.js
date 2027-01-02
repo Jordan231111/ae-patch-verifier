@@ -58,7 +58,7 @@ test("a Japanese edition uses the shared workflow and the precompiled module dig
   assert.notEqual(key, identity(variant, source, { ...mod, recipe: oldRecipe }));
   const candidate = { key, variant: variant.id, module: mod.sha, moduleDigest: mod.assetDigest };
   assert.notEqual(key, identity(variant, { ...source, updatedAt: 1235 }, mod));
-  assert.equal(key, identity(variant, source, { ...mod, sha: "a".repeat(40) }));
+  assert.notEqual(key, identity(variant, source, { ...mod, sha: "a".repeat(40) }));
   assert.notEqual(key, identity(variant, source, { ...mod, assetDigest: "a".repeat(64) }));
   assert.deepEqual(workflowInputs(app, variant, candidate, mod, "nonce"),
     { candidate: JSON.stringify(candidate), nonce: "nonce" });

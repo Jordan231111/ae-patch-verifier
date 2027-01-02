@@ -30,7 +30,7 @@ module.exports = async function handler(req, res) {
         filename: result.downloadUrl.split("/").pop() }));
     }
   } catch {
-    // Keep upstream details private. A download request never starts a build.
+    // Keep upstream error details private.
   }
   res.statusCode = 503;
   res.setHeader("retry-after", "300");

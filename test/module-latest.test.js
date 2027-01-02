@@ -22,6 +22,7 @@ test('latest module metadata requires the chosen prebuilt flavor and exposes the
     normalizeModuleSource: s => s === 'houdini-x64-rewrite' ? s : 'main',
     moduleSourceRef: (_, s) => s,
     resolveModuleCommit: async (_, source, options) => {
+      assert.equal(options.requireDigest, true);
       calls.push({ source, asset: options.requireAsset });
       return { sha: 'a'.repeat(40), shortSha: 'a'.repeat(7), prebuilt: true };
     }
@@ -38,6 +39,12 @@ test('latest module metadata requires the chosen prebuilt flavor and exposes the
   const res = response();
   await handler({ method: 'POST' }, res);
   assert.equal(res.statusCode, 405);
+  helper.resolveModuleCommit = async () => ({ prebuilt: false, sha: 'b'.repeat(40) });
+  const missing = response();
+  const withoutAsset = load('api/module/latest.js', { '../_shared/github.js': helper });
+  await withoutAsset({ method: 'GET', url: '/api/module/latest' }, missing);
+  assert.equal(missing.statusCode, 503);
+  assert.equal(JSON.parse(missing.body).sha, undefined);
   const count = calls.length;
   for (const source of ['houdini-x64-rewrite', 'unknown']) {
     const unsupported = response();

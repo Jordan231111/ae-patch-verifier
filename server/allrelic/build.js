@@ -38,7 +38,7 @@ module.exports = async function handler(req, res) {
       resolveVersion(game),
       resolveModuleCommit(allrelicModuleConfig(cfg), "main", {
         preferPrebuilt: true,
-        requireAsset: game.moduleAsset
+        requireAsset: game.moduleAsset, requireDigest: true, requiredFiles: ["build-info.json"]
       })
     ]);
     if ((body.versionCode != null && latest.versionCode != null && String(body.versionCode) !== String(latest.versionCode))

@@ -11,12 +11,15 @@ on:
       - scripts/catalog/inputs.json
       - scripts/catalog/workshop.lock.json
       - scripts/catalog/prewarm.js
+      - scripts/catalog/play_versions.py
+      - scripts/download-play-apks.py
+      - .github/workflows/prepare-modules.yml
       - scripts/catalog/module_engine.py
       - scripts/catalog/build_apks.py
       - api/_shared/recipes.js
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: check-workshop-editions
@@ -31,7 +34,20 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            scripts/catalog
+            scripts
+            .github/play-client
             api/_shared
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check regional release codes with GPlayDL
+        id: play
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GPLAYDL_API_KEY: ${{ secrets.GPLAYDL_API_KEY }}
+          GPLAYDL_GLOBAL_EMAIL: ${{ secrets.GPLAYDL_GLOBAL_EMAIL }}
+          GPLAYDL_JP_EMAIL: ${{ secrets.GPLAYDL_JP_EMAIL }}
+        run: python scripts/catalog/play_versions.py
       - name: Wait for all registered permanent downloads
+        if: ${{ !cancelled() && steps.play.outcome != 'skipped' }}
         run: node scripts/catalog/prewarm.js

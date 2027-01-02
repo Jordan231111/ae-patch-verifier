@@ -55,7 +55,8 @@ class ReleaseStateTests(unittest.TestCase):
                   for name in ("app-release.apk", "module.json", "SHA256SUMS")]
         release = dict(draft=False, tag_name="module-" + self.module, assets=assets)
         with patch.object(releases, "api", side_effect=[
-                [release], [{"sha": "b" * 40}] * 30, [{"sha": self.module}]]) as api:
+                [dict(release, tag_name="module-" + "b" * 40, prerelease=True), release],
+                [{"sha": "b" * 40}] * 30, [{"sha": self.module}]]) as api:
             self.assertEqual(releases.latest_module(), (self.module, self.module_digest))
             self.assertTrue(api.call_args.args[0].endswith("&page=2"))
 

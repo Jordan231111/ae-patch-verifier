@@ -68,8 +68,7 @@ jobs:
           (
             python3 scripts/download-play-apks.py \
               --package com.AllRelic --architecture arm64-v8a --locale ja-JP \
-              --expected-version-code "$VERSION_CODE" --expected-version "$VERSION_NAME" \
-              --metadata-source google-play --fast-transfer --apkpure-fallback --output "$WORK/source"
+              --metadata-source google-play --fast-transfer --regional --output "$WORK/source"
           ) &
           SOURCE_PID=$!
           gh release download "module-$MODULE_SHA" --repo "$MODULE_REPO" \

@@ -99,27 +99,61 @@ test("a removed release no longer hides a working verified transfer", async t =>
   assert.equal((await call("download")).headers.location, signed);
 });
 
-test("prebuilt downloads do not call Play, resolve a module or dispatch CI", async t => {
-  const target = catalog.apps.find(a => a.id === "grandsummoners").variants[0];
-  const { state } = setup(t);
-  const { build } = require("../server/catalog/requests");
+test("prepared downloads check Play, module and asset, joining concurrent checks and refreshing changed inputs", async t => {
+  const target = catalog.apps.find(a => a.id === "summonerswar").variants[0];
+  const source = { source: "google-play", versionName: "2.0", updatedAt: 123 };
+  const observed = { versionName: "2.0", versionCode: 12 };
+  let selected = prebuilt, receipt, dispatch, lookups = 0;
+  const play = t.mock.method(require("../api/_shared/googleplay"), "resolveBuildVersion", async () => source);
+  t.mock.method(github, "resolveModuleCommit", async () => { lookups++; return selected; });
+  t.mock.method(github, "config", () => ({ githubOwner: "Jordan231111", githubRepo: "ae-patch-verifier", githubRef: "main" }));
+  const tag = `catalog-${target.id}-${hash.slice(0, 20)}`;
+  const name = target.id + "-2.0.apks";
+  const downloadUrl = `https://github.com/Jordan231111/ae-patch-verifier/releases/download/${tag}/${name}`;
+  t.mock.method(github, "githubJson", async (_, method, path, body) => {
+    if (method === "GET") {
+      const read = value => ({ content: Buffer.from(JSON.stringify(value)).toString("base64") });
+      if (path.includes("contents/ready.json")) return read({ [target.id]: receipt });
+      if (path.includes("contents/play.json")) return read({ [target.packageName]: observed });
+      if (path.includes("releases/tags/")) return { draft: false, tag_name: tag,
+        assets: [{ ...publishedAsset, name, browser_download_url: downloadUrl }] };
+      throw Object.assign(new Error("not found"), { status: 404 });
+    }
+    if (method === "PUT") return { content: { sha: "ticket" } };
+    dispatch = JSON.parse(body.inputs.candidate);
+    return {};
+  });
+  delete require.cache[require.resolve("../server/catalog/requests")];
+  const { build, identity } = require("../server/catalog/requests");
+  const mod = { ...prebuilt, recipe: recipe("summonerswar") };
+  receipt = { ...record, ...target, recipe: mod.recipe, moduleDigest: mod.assetDigest, moduleSha: mod.sha,
+    packagingSchema: 1, requirementsDigest: hash, downloadUrl, requestKey: identity(target, source, mod, null, true) };
   const ask = async () => {
     const res = { setHeader() {}, end(body) { this.body = JSON.parse(body); } };
     await build({ method: "POST", url: "/api/catalog/build", headers: { "content-type": "application/json" },
       body: { variant: target.id } }, res);
     return res;
   };
-  assert.equal((await ask()).statusCode, 409);
-  const downloadUrl = `https://github.com/Jordan231111/ae-patch-verifier/releases/download/catalog-${target.id}-${hash.slice(0, 20)}/${target.id}-2.0.apks`;
-  state.records[target.id] = { ...record, ...target, recipe: recipe("grandsummoners"), moduleDigest: hash, companionDigest: hash,
-    packagingSchema: 1, requirementsDigest: hash, downloadUrl };
   const responses = await Promise.all([ask(), ask()]);
-  for (const response of responses) {
-    assert.equal(response.statusCode, 200);
-    assert.equal(response.body.downloadUrl, downloadUrl);
-  }
-  delete state.records[target.id].requirementsDigest;
-  assert.equal((await ask()).statusCode, 409);
+  assert.equal(lookups, 1);
+  assert.equal(play.mock.callCount(), 1);
+  assert.equal(dispatch, undefined);
+  for (const response of responses) assert.equal(response.body.downloadUrl, downloadUrl);
+  receipt.requestKey = identity(target, { ...source, play: observed }, mod);
+  assert.equal((await ask()).body.downloadUrl, downloadUrl);
+  observed.versionCode++;
+  assert.equal((await ask()).statusCode, 202);
+  assert.notEqual(dispatch.key, receipt.requestKey);
+  assert.equal(dispatch.version, "unknown");
+  assert.equal(dispatch.code, null);
+  observed.versionCode--;
+  selected = { ...prebuilt, sha: "f".repeat(40) };
+  assert.equal((await ask()).statusCode, 202);
+  assert.equal(dispatch.module, selected.sha);
+  assert.notEqual(dispatch.key, receipt.requestKey);
+  selected = prebuilt;
+  delete receipt.requirementsDigest;
+  assert.equal((await ask()).statusCode, 202);
 });
 
 test("a missing file or a newer prebuilt triggers a build for the same game version", async t => {

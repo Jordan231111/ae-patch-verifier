@@ -10,12 +10,11 @@ module.exports = async function handler(req, res) {
   }
   res.setHeader("content-type", "application/json");
   res.setHeader("cache-control", "no-store");
-  res.setHeader("vercel-cdn-cache-control", "public, s-maxage=60, stale-while-revalidate=300");
   try {
     const game = allrelicConfig();
     const commit = await resolveModuleCommit(allrelicModuleConfig(config()), "main", {
       preferPrebuilt: true,
-      requireAsset: game.moduleAsset
+      requireAsset: game.moduleAsset, requireDigest: true, requiredFiles: ["build-info.json"]
     });
     if (!commit.prebuilt) {
       res.statusCode = 503;

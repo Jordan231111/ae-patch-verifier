@@ -17,6 +17,7 @@ import time
 import urllib.request
 
 from bundle import badging, certificate, digest, verify_bundle
+from play_versions import play_version
 from publish import current_request, bundle_name, delivery_dir, has_published_asset, ready_file
 import module_engine
 
@@ -36,7 +37,7 @@ def download_original(package, target, root, locale="en-US"):
     subprocess.run([sys.executable, ROOT / "scripts/download-play-apks.py", "--package", package,
                     "--architecture", "arm64-v8a", "--locale", locale, "--expected-version", target["version"],
                     "--expected-version-code", str(target["code"] or 0), "--metadata-source", target["source"],
-                    "--apkpure-fallback", "--fast-transfer", "--output", folder], check=True, timeout=690,
+                    "--regional", "--fast-transfer", "--output", folder], check=True, timeout=690,
                    env=child_env("GPLAYDL_API_KEY", "GPLAYDL_GLOBAL_EMAIL", "GPLAYDL_JP_EMAIL", "PLAY_EMAIL"))
     return folder
 
@@ -48,8 +49,13 @@ def original_for_module(package, target, root, locale):
         # Recheck each restored APK and its publisher in build_apks, just as on a cache miss.
         if folder.is_symlink() or any(p.is_symlink() for p in folder.iterdir()):
             raise ValueError("Invalid source cache layout")
-        print("Reusing publisher APKs for verification.", flush=True)
-        return folder
+        # The public listing can lag a same-name Play rollout.
+        observed = play_version(package, locale, root)
+        cached = json.loads((folder / "manifest.json").read_bytes())
+        if ("SOURCE_KIND=google-play" in (folder / "source.env").read_text().splitlines()
+                and all(cached.get(k) == observed[k] for k in ("package_name", "version_name", "version_code"))):
+            print("GPlayDL confirmed the cached publisher APKs. Rechecking signatures.", flush=True)
+            return folder
     return download_original(package, target, root, locale)
 
 
@@ -196,7 +202,9 @@ def build_described_module(target, variant, root, output, identity):
     if target["version"] not in ("unknown", manifest["version_name"]) or (
             target["code"] and int(target["code"]) != int(manifest["version_code"])):
         raise ValueError("The source release changed during delivery")
-    kind = "google-play" if "SOURCE_KIND=google-play" in (source / "source.env").read_text().splitlines() else "apkpure"
+    if "SOURCE_KIND=google-play" not in (source / "source.env").read_text().splitlines():
+        raise ValueError("Expected a Google Play delivery")
+    kind = "google-play"
     prepared = time.monotonic()
     print(f"Original app and signed prebuilt ready in {prepared - started:.2f}s.", flush=True)
     signing = signer_env(identity)
@@ -292,7 +300,8 @@ def prepare(target, existing, identity=None):
             if target["module"] != os.environ["MODULE_SHA"] or app["id"] in INPUTS:
                 raise ValueError("The build does not match the requested module identity")
             output = Path(os.environ["OUT"])
-            metadata = {"moduleSha": target["module"], "recipe": target["recipe"]}
+            metadata = {"moduleSha": target["module"], "recipe": target["recipe"],
+                        "moduleVersion": module_version(Path(os.environ["MODULE_APK"]))}
             checksum = digest(Path(os.environ["MODULE_APK"]))
             if checksum != target.get("moduleDigest"):
                 raise ValueError("The module APK changed after the download was requested")

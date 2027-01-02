@@ -22,8 +22,6 @@ from gplaydl.api import AuthExpiredError, PlayAPIError, get_delivery, get_detail
 from gplaydl.auth import DispenserError, ensure_auth
 from httpx import TransportError
 
-from catalog.bundle import badging
-
 
 class Unavailable(RuntimeError):
     """Play could not supply the requested release within the APK set contract."""
@@ -109,11 +107,13 @@ def play_metadata(args, arch, email):
             app = get_details(args.package, auth)
             if app.package != args.package or not app.version_code or not app.version_string:
                 raise Unavailable("Play did not return a release for this account and device")
-            code = args.expected_version_code or app.version_code
+            code = app.version_code
             if args.metadata_only:
-                return app, app.version_code, None
-            if code == app.version_code and args.expected_version not in ("unknown", app.version_string):
-                raise Unavailable("Play does not offer the requested version to this account")
+                return app, code, None
+            # A caller can check a release, but cannot select an older delivery.
+            if (args.expected_version_code and args.expected_version_code != code) or (
+                    args.expected_version not in ("unknown", app.version_string)):
+                raise Unavailable("The current Play release changed")
             delivery = get_delivery(args.package, code, auth, purchase(args.package, code, auth), locales=[args.locale])
             return app, code, delivery
         except (AuthExpiredError, TransportError):
@@ -173,11 +173,6 @@ def download_play(args, arch, email, output):
         raise Unavailable("Duplicate Play split filename")
     download_with_aria(files, output, args.fast_transfer)
     version = app.version_string
-    if code != app.version_code:
-        # Details describes the current release even when delivery serves an older pinned code.
-        package, version, actual_code, split, _ = badging(output / "base.apk")
-        if (package, actual_code, split) != (args.package, code, "") or args.expected_version not in ("unknown", version):
-            raise Unavailable("The pinned Play APK does not match the requested release")
     manifest = {
         "package_name": args.package,
         "version_code": code,
@@ -204,6 +199,7 @@ def main() -> None:
     parser.add_argument("--metadata-source", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--fast-transfer", action="store_true", help="Recover slow on-demand CDN transfers using partial files")
+    parser.add_argument("--regional", action="store_true", help="Use the configured Play accounts, preferred region first")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--metadata-only", action="store_true", help="Check the current Play version without acquiring the app")
     mode.add_argument("--apkpure-fallback", action="store_true", help="Allow an exact-version mirror after Play delivery fails")
@@ -211,7 +207,7 @@ def main() -> None:
     arch = {"arm64-v8a": "arm64", "x86_64": "x86_64"}[args.architecture]
     if args.expected_version_code < 0:
         parser.error("version code must be nonnegative")
-    if not args.apkpure_fallback:
+    if not args.apkpure_fallback and not args.regional:
         download_play(args, arch, args.account_email or None, args.output)
         return
 
@@ -243,6 +239,8 @@ def main() -> None:
                 stage.replace(args.output)
                 return
 
+    if not args.apkpure_fallback:
+        raise SystemExit("GPlayDL could not supply the latest release for this device")
     print("[source] Play could not supply the requested release. Trying APKPure.", flush=True)
     scripts = Path(__file__).resolve().parent
     code, version = args.expected_version_code, args.expected_version

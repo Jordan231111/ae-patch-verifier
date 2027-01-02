@@ -18,7 +18,7 @@ async function dispatchGithubBuild({ requestedVersionCode, requestedVersionName 
   const moduleCfg = onceworldModuleConfig(cfg);
   const moduleCommit = await resolveModuleCommit(moduleCfg, "main", {
     preferPrebuilt: true,
-    requireAsset: game.moduleAsset
+    requireAsset: game.moduleAsset, requireDigest: true
   });
   if (!moduleCommit.prebuilt) {
     throw new Error("No precompiled OnceWorld release module is available yet");

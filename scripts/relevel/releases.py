@@ -73,7 +73,8 @@ def latest_module():
     releases = module_pages(f'repos/{repo}/releases?per_page=100', 100)
     available = {}
     for release in releases:
-        if release['draft'] or not re.fullmatch(r'module-[a-f0-9]{40}', release['tag_name']):
+        if (release['draft'] or release.get('prerelease')
+                or not re.fullmatch(r'module-[a-f0-9]{40}', release['tag_name'])):
             continue
         assets = {a['name']: a for a in release['assets'] if a['state'] == 'uploaded' and a['size'] > 0}
         if not {'app-release.apk', 'module.json', 'SHA256SUMS'} <= assets.keys():

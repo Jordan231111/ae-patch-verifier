@@ -11,6 +11,7 @@ const branch = "workshop-ready";
 const pending = new Map();
 const polling = new Map();
 const moduleLookups = new Map();
+const playLookups = new Map();
 
 // No completed result survives an upstream update. Only concurrent readers share work.
 function inFlight(requests, key, load) {
@@ -95,17 +96,17 @@ function sourceIdentity(v, source) {
   // Debug and release modules use the same publisher files in each region.
   const fields = [v.packageName, v.region, v.architecture, source.source, source.versionName,
     source.versionCode || null, source.versionCode ? null : source.updatedAt || null, inputs.playClientLock];
+  if (source.play) fields.push(source.play.versionName, source.play.versionCode);
   const splits = requiredSplits(entry(v.id)?.app.id);
   if (splits.length) fields.push(splits);
   return crypto.createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 }
 
-function identity(v, source, module, currentKey) {
+function identity(v, source, module, currentKey, legacy = false) {
   if (module.recipe?.startsWith("v1/") && module.assetDigest) {
-    // The signed APK digest also covers its requirements. A new tag alone is not a change.
-    return crypto.createHash("sha256").update(JSON.stringify([
-      v.id, sourceIdentity(v, source), module.assetDigest, module.recipe
-    ])).digest("hex");
+    const fields = [v.id, sourceIdentity(v, source), module.assetDigest, module.recipe];
+    if (!legacy) fields.push(module.sha);
+    return crypto.createHash("sha256").update(JSON.stringify(fields)).digest("hex");
   }
   // Play only exposes the version name and update timestamp in its public listing.
   // The packaging workflow then checks the delivered code and signer.
@@ -114,10 +115,11 @@ function identity(v, source, module, currentKey) {
     source.updatedAt || null, module.sha
   ];
   // An unresolved listing can share an in-flight request but never reuse a previously published build.
-  if (source.versionName === "unknown") fields.push(currentKey || null);
+  if (source.versionName === "unknown" && !source.play) fields.push(currentKey || null);
   if (module.recipe) fields.push(module.recipe);
   if (module.assetDigest) fields.push(module.assetDigest);
   if (source.source === "google-play") fields.push(inputs.playClientLock);
+  if (source.play) fields.push(source.play.versionName, source.play.versionCode);
   return crypto.createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 }
 
@@ -216,41 +218,45 @@ async function joinRequest(cfg, app, variant, key, ticket) {
 }
 
 async function prepared(cfg, v) {
-  // Downloads never dispatch a build. Only publish.py writes verified immutable receipts.
-  const current = currentVariant(v, (await readFile(cfg, "ready.json")).data);
-  if (!current.downloadUrl || !inputs[entry(v.id)?.app.id]?.engine) {
-    return { status: "changed", variant: v.id, message: "A verified download is not yet available." };
-  }
-  return ready(current);
+  const item = entry(v.id);
+  if (!item || !inputs[item.app.id]?.engine) throw new Error("Unknown prepared edition");
+  return inFlight(pending, v.id + "/", () => start(cfg, item.app, v));
 }
 
 async function start(cfg, app, v, expectedModule) {
-  const [source, module, files] = await Promise.all([
-    resolveBuildVersion(v.packageName, listingLocale(v)), moduleFor(cfg, app, v), readFile(cfg, "ready.json")
+  const [listing, module, files, index] = await Promise.all([
+    resolveBuildVersion(v.packageName, listingLocale(v)), moduleFor(cfg, app, v), readFile(cfg, "ready.json"),
+    inFlight(playLookups, branch, () => readFile(cfg, "play.json"))
   ]);
   const records = files.data || {};
   const current = currentVariant(v, records);
   if (expectedModule && module.sha !== expectedModule) {
     return { status: "changed", variant: v.id, message: "The requested module is not the current release." };
   }
-  if (inputs[app.id]?.engine && source.versionName === "unknown") {
-    throw new Error("Cannot prebuild from an unresolved store listing");
-  }
-  if (!source.versionName || (source.versionCode && Number(source.versionCode) < (current.versionCode ?? 1))) {
-    throw new Error("The original release could not be confirmed");
-  }
+  // The listing detects changes between GPlayDL checks. Only the regional Play
+  // account can establish the actual device version, including same-name updates.
+  const play = index.data?.[v.packageName];
+  if (play && (!Number.isSafeInteger(play.versionCode) || play.versionCode < 1 ||
+      typeof play.versionName !== "string" || !play.versionName)) throw new Error("Invalid Play observation");
+  const source = { ...listing, play };
   const key = identity(v, source, module, current.requestKey);
-  if (current.version === source.versionName && (!source.versionCode || current.versionCode === Number(source.versionCode))) {
-    const published = await publishedReady(cfg, current, key);
-    if (published) return published;
-  }
+  // Keep previously verified files when both current inputs still match. The old
+  // keys did not include the GPlayDL code or, for embedded builds, the commit.
+  const previousMatches = play && current.versionCode === play.versionCode && current.version === play.versionName
+    && current.version === listing.versionName && current.moduleSha === module.sha
+    && current.moduleDigest === module.assetDigest && current.recipe === module.recipe
+    && current.requestKey === identity(v, listing, module, undefined, true);
+  const published = await publishedReady(cfg, current, previousMatches ? current.requestKey : key);
+  if (published) return published;
   const path = `requests/${v.id}.json`;
   let claim = await readFile(cfg, path);
   const joined = await joinRequest(cfg, app, v, key, claim.data);
   if (joined) return joined;
   const time = Date.now();
   const nonce = `${time}-${crypto.randomBytes(4).toString("hex")}`;
-  const ticket = { key, version: source.versionName, time, nonce };
+  // Never pin a delivery to a web listing or a previous observation. Wait
+  // for the worker to report the signed version returned by GPlayDL.
+  const ticket = { key, version: "unknown", time, nonce };
   const base = `/repos/${cfg.githubOwner}/${cfg.githubRepo}`;
   const saveTicket = sha => githubJson(cfg, "PUT", `${base}/contents/${path}`, {
     branch, message: `Request ${v.id} ${source.versionName}`,
@@ -275,7 +281,7 @@ async function start(cfg, app, v, expectedModule) {
       }
     }
   }
-  const candidate = { app: app.id, variant: v.id, version: source.versionName, code: source.versionCode || null,
+  const candidate = { app: app.id, variant: v.id, version: "unknown", code: null,
     source: source.source, module: module.sha, previous: records[v.id]?.sha256 || current.sha256 || null, key,
     ...(inputs[app.id]?.engine && { sourceKey: sourceIdentity(v, source) }),
     ...(module.recipe && { recipe: module.recipe }),
@@ -345,8 +351,7 @@ function handler(action) {
     const key = url.searchParams.get("key");
     const sha256 = url.searchParams.get("sha256");
     if (!item || (!post && !/^[a-f0-9]{64}$/.test(key || ""))
-        || (action === "prepare" && (!inputs[item.app.id]?.engine ||
-            (body.module !== undefined && !/^[a-f0-9]{40}$/.test(body.module))))
+        || (action === "prepare" && body.module !== undefined && !/^[a-f0-9]{40}$/.test(body.module))
         || (action === "download" && !/^[a-f0-9]{64}$/.test(sha256 || ""))) {
       return send(400, { message: "Invalid download request" });
     }
@@ -367,10 +372,15 @@ function handler(action) {
         result = await inFlight(polling, variant.id + "/" + key, () => poll(config(), app, variant, key));
         if (result.status === "preparing") res.setHeader("vercel-cdn-cache-control", "public, s-maxage=1");
       } else if (action === "build" && inputs[app.id]?.engine) {
-        result = await inFlight(pending, "ready/" + variant.id, () => prepared(config(), variant));
+        result = await prepared(config(), variant);
       } else {
         const expected = action === "prepare" ? body.module : undefined;
         result = await inFlight(pending, variant.id + "/" + (expected || ""), () => start(config(), app, variant, expected));
+      }
+      if (action === "prepare" && result.transferUrl) {
+        const claim = (await readFile(config(), "requests/" + variant.id + ".json")).data;
+        if (!claim || claim.transfer?.sha256 !== result.sha256) return send(409, { status: "changed", variant: variant.id });
+        result = waiting(variant, claim);
       }
       if (result.status === "changed") return send(409, result);
       return send(result.status === "preparing" ? 202 : 200, result);

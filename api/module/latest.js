@@ -19,17 +19,17 @@ module.exports = async function handler(req, res) {
   const variant = requestUrl.searchParams.get("variant") === "debug" ? "debug" : "release";
 
   res.setHeader("content-type", "application/json");
-  // Edge-cache for 60s and let stale results serve another 5 min while revalidating.
-  // Browsers see no-store so the UI keeps the freshness story; only Vercel's edge dedupes.
   res.setHeader("cache-control", "no-store");
-  res.setHeader("cdn-cache-control", "public, s-maxage=60, stale-while-revalidate=300");
-  res.setHeader("vercel-cdn-cache-control", "public, s-maxage=60, stale-while-revalidate=300");
 
   try {
     if (!cfg.moduleOwner || !cfg.moduleRepo) {
       throw new Error("Module commit source is not configured");
     }
-    const commit = await resolveModuleCommit(cfg, moduleSource, { requireAsset: `app-${variant}.apk` });
+    const commit = await resolveModuleCommit(cfg, moduleSource, { requireAsset: `app-${variant}.apk`, requireDigest: true });
+    if (!commit.prebuilt) {
+      res.statusCode = 503;
+      return res.end(JSON.stringify({ message: "No completed prebuilt is available for this edition." }));
+    }
     res.statusCode = 200;
     res.end(JSON.stringify({
       shortSha: commit.shortSha,

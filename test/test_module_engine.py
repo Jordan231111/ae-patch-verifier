@@ -165,6 +165,14 @@ class ModuleEngineTests(unittest.TestCase):
             self.assertEqual({f.name for f in cache.iterdir()}, {"base.apk", "manifest.json", "source.env"})
             self.assertNotIn("omit-me", (cache / "manifest.json").read_text())
             os.environ["SOURCE_CACHE_HIT"] = "true"
-            with patch.object(refresh, "download_original") as download:
+            with patch.object(refresh, "play_version", return_value=manifest) as latest, \
+                    patch.object(refresh, "download_original", return_value=self.root) as download:
                 self.assertEqual(refresh.original_for_module("sample", {}, self.root, "en-US"), cache)
                 download.assert_not_called()
+                latest.return_value = dict(manifest, version_code=2)
+                self.assertEqual(refresh.original_for_module("sample", {}, self.root, "en-US"), self.root)
+                download.assert_called_once()
+                latest.return_value = manifest
+                (cache / "source.env").write_text("SOURCE_KIND=apkpure\n")
+                self.assertEqual(refresh.original_for_module("sample", {}, self.root, "en-US"), self.root)
+                self.assertEqual(download.call_count, 2)

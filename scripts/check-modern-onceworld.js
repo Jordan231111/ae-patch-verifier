@@ -33,12 +33,12 @@ requireText(playMetadata, "AF_initDataCallback", "Google Play metadata parser mu
 
 for (const needle of [
   "download-play-apks.py",
-  "--apkpure-fallback",
-  "--expected-version-code",
+  "--regional",
   "source.env"
 ]) {
-  requireText(sourceFetcher, needle, `OnceWorld source fallback contract missing: ${needle}`);
+  requireText(sourceFetcher, needle, `OnceWorld Play delivery contract missing: ${needle}`);
 }
+forbidText(sourceFetcher, "--apkpure-fallback", "Production delivery must use GPlayDL");
 for (const needle of [
   '"--max-concurrent-downloads=4"',
   '"--max-connection-per-server=16"',
@@ -77,4 +77,4 @@ forbidText(workflow, "app-lspatch-release.apk", "workflow still names the classi
 forbidText(workflow, "minApiVersion=93", "workflow still accepts API 93");
 
 
-console.log("PASS: OnceWorld fetches Play, the prebuilt module, and pinned LSPatch in parallel with a guarded APKPure fallback.");
+console.log("PASS: OnceWorld fetches the current Play release, prebuilt module and pinned LSPatch in parallel.");

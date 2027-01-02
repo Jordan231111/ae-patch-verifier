@@ -18,7 +18,7 @@ const library = JSON.stringify({ apps: catalog.apps.map(({ id, name, statusUrl, 
 function validContract(id, next) {
   const engine = preparedEditions.get(id);
   if (!engine) return true;
-  if (engine.startsWith("microg-") && next.recipe !== recipe(editionApps.get(id))) return false;
+  if (next.recipe !== recipe(editionApps.get(id))) return false;
   const hex = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
   return next.packagingSchema === 1 && hex(next.moduleDigest) && hex(next.requestKey) &&
     hex(next.requirementsDigest) && (engine === "embedded-v1" ? !next.companionDigest : hex(next.companionDigest));

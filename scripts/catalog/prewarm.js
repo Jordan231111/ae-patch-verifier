@@ -1,6 +1,5 @@
 // Public release monitor. The server resolves all inputs and owns the request key.
 const catalog = require("../../catalog.json");
-const inputs = require("./inputs.json");
 const { recipe } = require("../../api/_shared/recipes");
 const origin = "https://verify-ae-modmenu.vercel.app";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -29,6 +28,11 @@ async function prepare(app, variant, { send = fetch, now = Date.now, pause = sle
     }
     failures = 0;
     const body = await response.json();
+    // A temporary transfer can be available before the permanent asset.
+    if (response.ok && body?.variant === variant.id && body.status === "ready" && body.transferUrl && !starting) {
+      await pause(Math.min(10000, Math.max(0, deadline - now())));
+      continue;
+    }
     if (!response.ok || body?.variant !== variant.id) throw new Error("Preparation failed for " + variant.id);
     if (body.status === "ready") {
       const file = "https://github.com/Jordan231111/ae-patch-verifier/releases/download/" +
@@ -51,7 +55,7 @@ async function prepare(app, variant, { send = fetch, now = Date.now, pause = sle
 }
 
 if (require.main === module) {
-  Promise.all(catalog.apps.filter(app => inputs[app.id]?.engine)
+  Promise.all(catalog.apps.filter(app => !app.statusUrl)
     .flatMap(app => app.variants.map(variant => prepare(app, variant))))
     .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

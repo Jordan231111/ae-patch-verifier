@@ -70,15 +70,15 @@ identifies the final output and `producer_bundle_sha256` identifies the intermed
 
 1. Run the module repository's build on main. Sign the successful native CI output with the distribution identity.
 2. Publish the signed APK as a stable GitHub Release. The module's release workflow requests `POST /api/catalog/prepare` with its variant and commit. The service independently resolves the published module, original game and trusted recipe.
-3. Workshop validates the complete package set and attaches it to a content-addressed release. The verified receipt advances only after publication succeeds. Download requests use `POST /api/catalog/build` for compatibility with the existing site. For a migrated edition this call only reads the receipt.
+3. Workshop validates the complete package set and attaches it to a content-addressed release. The verified receipt advances only after publication succeeds. Download requests use `POST /api/catalog/build` for compatibility with the existing site. The server rechecks the current prebuilt, store and release asset before returning a file or starting a new job.
 
 Use the **Check prepared Workshop editions** workflow to reconcile missed events. It also checks every six hours and on packaging configuration updates. If the store version cannot be resolved, the worker keeps the previous verified release. The next check retries.
 
 ## Cache boundaries
 
-The source cache uses the Android package, region, architecture, store version and Play client revision. If the store provides only a version name, the listing update timestamp distinguishes revisions. Only validated APKs, a reduced manifest and source type enter the cache. Restored APKs go through the same publisher, split and version checks.
+The source cache uses the Android package, region, architecture, public listing, GPlayDL version name and code, and Play client revision. The scheduled check reads Play metadata once per regional package. Each worker asks GPlayDL for the current device release before it can reuse cached files or fetch an APK set. Only validated APKs, a reduced manifest and source type enter the cache. Restored APKs go through the same publisher, split and version checks.
 
-Regional debug and release editions reuse the same verified publisher files. The bundle key additionally includes the variant, the signed module digest, schema and engine revision, LSPatch digest, signer identities, approved adapter commit, and companion package and compatibility revision. Changing the descriptor changes the module digest. Retagging the same bytes, updating the website UI, downloading again, or changing only the companion APK within its compatibility revision reuses the bundle. The build still verifies the companion file by digest and records which file it used.
+Regional debug and release editions reuse the same verified publisher files. The bundle key additionally includes the variant, the module commit and signed APK digest, schema and engine revision, LSPatch digest, signer identities, approved adapter commit, and companion package and compatibility revision. Changing the descriptor changes the module digest. Updating the website UI or downloading again reuses the bundle when its inputs still match. The build still verifies the companion file by digest and records which file it used.
 
 ## Adding a game
 
@@ -108,7 +108,7 @@ For several supported regions, `target` is an ordered list of unique packages ma
 
 The producer is pinned to a reviewed [universal template](https://github.com/Jordan231111/lsposed-universal-template) revision and per-file hashes in `scripts/catalog/workshop.lock.json`. The profile fixes the loader settings, visibility query, permissions and companion metadata. The shared worker validates original files, checks the producer receipt against the actual signed base and module, and verifies the finished split set. Register new profiles only with integration tests. A change in compatibility requires a revision bump.
 
-Repository workflows that publish a release with the built-in GitHub token call the preparation endpoint directly after publishing. The legacy Another Eden build endpoint accepts the same regional and debug selectors and returns a ready download without creating a job.
+Repository workflows that publish a release with the built-in GitHub token call the preparation endpoint directly after publishing. The legacy Another Eden build endpoint accepts the same regional and debug selectors and rechecks both inputs. It returns the current download when ready and asks the client to retry during preparation.
 
 ## Optional integrations
 

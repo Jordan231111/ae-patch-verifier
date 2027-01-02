@@ -22,7 +22,7 @@ for (const v of variants) {
 for (const needle of ["GPLAYDL_JP_EMAIL", "GPLAYDL_GLOBAL_EMAIL", "AE_MODULE_REPO", "catalog/refresh.py private"]) {
   requireText(workflow, needle, `Regional workflow missing ${needle}`);
 }
-for (const needle of ["download-play-apks.py", "--apkpure-fallback", "ja-JP", "en-US", "module_engine.requirements"]) {
+for (const needle of ["download-play-apks.py", "--regional", "ja-JP", "en-US", "module_engine.requirements"]) {
   requireText(worker, needle, `Shared producer missing ${needle}`);
 }
 
@@ -39,4 +39,5 @@ for (const needle of [
   requireText(downloader, needle, `Google Play downloader contract missing: ${needle}`);
 }
 
-console.log("PASS: Another Eden uses regional Play delivery with a guarded APKPure fallback.");
+if (worker.includes("--apkpure-fallback")) throw new Error("Production delivery must use GPlayDL");
+console.log("PASS: Another Eden uses regional GPlayDL delivery.");

@@ -88,7 +88,7 @@ async function loadListing(packageName, country, language) {
 }
 
 // The public listing can be missing during rollouts. Only the build worker has
-// the regional Play accounts, so let it resolve delivery before consulting a mirror.
+// the regional Play accounts and resolves the device release during delivery.
 async function resolveBuildVersion(packageName, options) {
   try {
     return await resolveLatestPlayListing(packageName, options);

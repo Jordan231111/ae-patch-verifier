@@ -28,6 +28,12 @@ test("prewarm waits through a transient error without a second dispatch", async 
   assert.deepEqual(calls.map(c=>c[0]),["POST","GET","GET","GET"]);
   assert.equal(calls[1][1],"/api/catalog/status");
 });
+test("a transient artifact is not a completed permanent download", async () => {
+  const { calls, result } = monitor([pending, { ...ready, transferUrl: "temporary" }, ready]);
+  assert.deepEqual(await result, ready);
+  assert.deepEqual(calls.map(c => c[0]), ["POST", "GET", "GET"]);
+});
+
 test("a queue acknowledgement, timeout or mismatched result cannot report success", async ()=>{
   for(const last of [{...ready,status:"failed"},{...ready,variant:"other"},{...ready,downloadUrl:"/temporary"},
     {...pending,statusUrl:"https://example.com"}, {...pending,statusUrl:pending.statusUrl.replace("b".repeat(64),"a".repeat(64))}]) {
